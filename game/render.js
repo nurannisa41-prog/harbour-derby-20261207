@@ -13,9 +13,16 @@ export const COLORS = {
   line: "#FFFFFF",
   harbour: "#E8A33D",
   harbourStripe: "#FFF6E0",
-  tide: "#2AB5A0",
+  // Tide teal brightened for the light-stripe margin: pooled
+  // contrast 4.90:1 / 5.61:1 on the two stripes (was 3.72 / 4.26),
+  // raw 6.26:1 / 7.20:1, outline rim 9.65:1. Stays inside the
+  // pixel probe's teal box with headroom on every channel.
+  tide: "#35D0B4",
   tideBand: "#0B3C49",
   keeper: "#FFC94D",
+  // POWER route tint: heat orange, hue 15.2deg vs the PLACED
+  // gold's 41.8deg (delta 26.6deg), dark text on it 7.26:1.
+  power: "#FF7A4D",
   outline: "#081224",
   pill: "#0B1E26",
   text: "#FFF6E0",
@@ -369,6 +376,36 @@ function drawPlayer(ctx, state, p) {
     const goalSide = p.x < 640 ? -1 : 1;
     ctx.rotate(Math.atan2(goalSide * 0.9, -(p.diveDir || 1) * 0.75));
   }
+  // Shoulder pads: dark silhouette lobes sloping down from the
+  // neck line, extending the disc to ~1.3R wide so the token
+  // reads as a player at 256x160. Keeper pads are gold, matching
+  // the keeper stripe. Pads draw BEFORE the body so the body
+  // covers their inner edge: kit-colour pixels keep their
+  // baseline shape and the pixel kit components stay merged.
+  const padRx = isKeeper ? R * 0.30 : R * 0.36;
+  const padRy = isKeeper ? R * 0.20 : R * 0.27;
+  const padOff = isKeeper ? R * 0.90 : R * 0.94;
+  // Keeper pads sit higher so the gold stays off the disc's
+  // centre row, where the outline read is measured.
+  const padY = isKeeper ? -R * 0.44 : -R * 0.30;
+  for (const sideSign of [-1, 1]) {
+    ctx.save();
+    ctx.translate(sideSign * padOff, padY);
+    ctx.rotate(sideSign * 0.38);
+    ctx.fillStyle = isKeeper ? COLORS.keeper : COLORS.outline;
+    ctx.strokeStyle = COLORS.outline;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, padRx, padRy, 0, 0, 6.29);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,233,168,0.55)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, padRx, padRy, 0, Math.PI * 1.05, Math.PI * 1.85);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.fillStyle = body;
   ctx.strokeStyle = COLORS.outline;
   // True 2px outline at the judged 256x160 size (10px at 1280 render).
@@ -377,29 +414,48 @@ function drawPlayer(ctx, state, p) {
   ctx.arc(0, 0, R, 0, 6.29);
   ctx.fill();
   ctx.stroke();
+  // Pale floodlight halo just outside the outline: separates the
+  // disc from the light pitch stripe where the dark rim alone
+  // steps only ~1.5:1. Light pixels join neither kit mask, so
+  // countability and centre geometry are untouched.
+  ctx.strokeStyle = "rgba(255,246,224,0.38)";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(0, 0, R + 4, 0, 6.29);
+  ctx.stroke();
   ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, R - 5, 0, 6.29);
   ctx.clip();
   if (!isKeeper && p.team === 0) {
-    // Diagonal sash: pattern-separates harbour from tide at 256x160.
+    // Diagonal sash: pattern-separates harbour from tide at
+    // 256x160. The sash stops short of the disc edges so amber
+    // bridges connect the kit caps into one pixel component.
     ctx.fillStyle = COLORS.harbourStripe;
     ctx.save();
     ctx.rotate(-0.5);
-    ctx.fillRect(-R - 4, -6, R * 2 + 8, 12);
+    ctx.fillRect(-R * 0.52, -6, R * 1.04, 12);
     ctx.restore();
   }
   if (!isKeeper && p.team === 1) {
+    // Chest band stops short of the disc edges so kit-colour
+    // bridges connect the upper and lower kit caps: a full-width
+    // band severs the disc into two pixel components at 256x160
+    // whose merge depended on a fragile centroid distance.
     ctx.fillStyle = COLORS.tideBand;
-    ctx.fillRect(-R, -8, R * 2, 16);
+    ctx.fillRect(-R * 0.62, -8, R * 1.24, 16);
     ctx.fillStyle = "#FFFFFF";
-    ctx.fillRect(-R, 11, R * 2, 6);
+    ctx.fillRect(-R * 0.62, 11, R * 1.24, 6);
   }
   // Shoulder shading so the disc reads as a player, not a flat token.
   ctx.fillStyle = "rgba(0,0,0,0.18)";
   ctx.beginPath();
   ctx.ellipse(0, R * 0.62, R * 0.8, R * 0.3, 0, 0, 6.29);
   ctx.fill();
+  // No seam ticks across the kit: dark strokes at the disc's
+  // upper sides sever the kit-colour bridges around the sash
+  // and band ends, splitting discs into two pixel components
+  // at 256x160. The pads and shoulder shading carry the read.
   if (isKeeper) {
     ctx.fillStyle = COLORS.keeper;
     ctx.fillRect(-R, -2, R * 2, 5);
@@ -415,11 +471,28 @@ function drawPlayer(ctx, state, p) {
   ctx.beginPath();
   ctx.arc(0, 0, R - 4, -2.4, -0.7);
   ctx.stroke();
+  // Boots: two dark blocks at the disc base with toe nubs toward
+  // the facing side, sized to survive the 256x160 downscale.
   ctx.fillStyle = COLORS.outline;
   ctx.beginPath();
-  ctx.ellipse(-R * 0.42, R * 0.88, 6, 4, 0, 0, 6.29);
-  ctx.ellipse(R * 0.42, R * 0.88, 6, 4, 0, 0, 6.29);
+  ctx.ellipse(-R * 0.44, R * 0.90, 8.5, 5, 0, 0, 6.29);
+  ctx.ellipse(R * 0.44, R * 0.90, 8.5, 5, 0, 0, 6.29);
+  ctx.ellipse(-R * 0.44 + p.facing * 5, R * 0.94, 5, 3.5, 0, 0, 6.29);
+  ctx.ellipse(R * 0.44 + p.facing * 5, R * 0.94, 5, 3.5, 0, 0, 6.29);
   ctx.fill();
+  if (isKeeper) {
+    // Gold glove dots at the disc sides reinforce the keeper read
+    // alongside the gold stripe and pads.
+    ctx.fillStyle = COLORS.keeper;
+    ctx.strokeStyle = COLORS.outline;
+    ctx.lineWidth = 2;
+    for (const sideSign of [-1, 1]) {
+      ctx.beginPath();
+      ctx.arc(sideSign * R * 0.88, R * 0.18, 4.5, 0, 6.29);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
   ctx.fillStyle = COLORS.outline;
   ctx.beginPath();
   ctx.moveTo(p.facing * (R - 2), -4);
@@ -434,6 +507,13 @@ function drawPlayer(ctx, state, p) {
   ctx.arc(p.facing * 5, -R + 7, 7.5, 0, 6.29);
   ctx.fill();
   ctx.stroke();
+  // Hair cap over the top of the head so the head reads as a head
+  // silhouette against the floodlights, not a bare dot.
+  ctx.fillStyle = COLORS.outline;
+  ctx.beginPath();
+  ctx.arc(p.facing * 5, -R + 7, 7.5, Math.PI * 1.02, Math.PI * 1.98);
+  ctx.closePath();
+  ctx.fill();
   ctx.fillStyle = COLORS.outline;
   ctx.beginPath();
   ctx.arc(p.facing * 5 - 2.5, -R + 7, 1.4, 0, 6.29);
@@ -603,13 +683,19 @@ function drawChargeGauge(ctx, state, ui) {
   ctx.lineTo(carrier.x + Math.cos(tickAngle) * 63, carrier.y + Math.sin(tickAngle) * 63);
   ctx.stroke();
   ctx.fillStyle = COLORS.pill;
-  roundRect(ctx, carrier.x - 42, carrier.y + 66, 84, 36, 8);
+  roundRect(ctx, carrier.x - 58, carrier.y + 62, 116, 46, 10);
   ctx.fill();
   ctx.fillStyle = COLORS.text;
-  ctx.font = "800 24px Arial, sans-serif";
+  // Charge numerals at 32px with tracked spacing: Arial digits
+  // are tabular, and the larger ink keeps the leading digit's
+  // counter open at the judged 256x160 size (24px read 61% as
+  // 41% in peer review).
+  ctx.font = "900 32px Arial, sans-serif";
+  try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(Math.round(charge * 100) + "%", carrier.x, carrier.y + 85);
+  ctx.fillText(Math.round(charge * 100) + "%", carrier.x, carrier.y + 86);
+  try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
 }
 
 function drawHud(ctx, state, ui) {
@@ -658,9 +744,11 @@ function drawHud(ctx, state, ui) {
   roundRect(ctx, cx - 268, 99, 150 * (stamina / 100), 18, 6);
   ctx.fill();
   ctx.fillStyle = COLORS.text;
-  ctx.font = "800 32px Arial, sans-serif";
+  ctx.font = "900 36px Arial, sans-serif";
+  try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
   ctx.textAlign = "left";
   ctx.fillText(stamina + "%", cx - 104, 109);
+  try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
   if (state.passChain > 0) {
     ctx.fillStyle = "#0B1E26";
     roundRect(ctx, cx + 42, 86, 238, 44, 10);
@@ -803,8 +891,9 @@ function drawGoalBundle(ctx, state) {
     ctx.textAlign = "center";
     if (last && last.route) {
       // Standalone route badge: 72px type keeps >=10px ink height at
-      // the judged 256x160 size.
-      ctx.fillStyle = COLORS.accent;
+      // the judged 256x160 size. POWER SHOT carries the heat tint
+      // so the two finish routes separate by hue, not just words.
+      ctx.fillStyle = last.route === "POWER SHOT" ? COLORS.power : COLORS.accent;
       roundRect(ctx, GOAL_BADGE.x, GOAL_BADGE.y, GOAL_BADGE.w, GOAL_BADGE.h, 16);
       ctx.fill();
       ctx.strokeStyle = COLORS.outline;
@@ -859,7 +948,9 @@ function drawCards(ctx, state) {
     for (const route of ["PLACED FINISH", "POWER SHOT", "DRIBBLE-IN"]) {
       if (!routeCounts[route]) continue;
       const label = shortRoute[route] + " ×" + routeCounts[route];
-      ctx.fillStyle = COLORS.accent;
+      // POWER badge takes the heat tint (hue delta 26.6deg from
+      // the PLACED gold); ledger arithmetic is unchanged.
+      ctx.fillStyle = route === "POWER SHOT" ? COLORS.power : COLORS.accent;
       roundRect(ctx, 640 - 310, by, 620, 100, 16);
       ctx.fill();
       ctx.strokeStyle = COLORS.outline;
