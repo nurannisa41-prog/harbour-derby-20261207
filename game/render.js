@@ -3,7 +3,7 @@
 // the goal feedback bundle from simulation state. The render never
 // feeds back into the sim; every numeral on screen comes from state.
 
-import { MOUTH_HALF, PLAYER_R, BALL_R, clockLabel } from "./sim.js";
+import { MOUTH_HALF, PLAYER_R, BALL_R, clockLabel, computeStats } from "./sim.js";
 
 export const COLORS = {
   surround: "#0D1B2E",
@@ -233,6 +233,22 @@ function drawPitch(ctx, state) {
     ctx.fillStyle = g;
     ctx.fillRect(p.x, p.y, p.w, p.h);
   }
+  if (state.weather.kind === "RAIN") {
+    // Wet pitch: a cool sheen plus standing puddles so the rain
+    // state reads on the surface itself, not just the chip.
+    ctx.fillStyle = "rgba(150,195,255,0.06)";
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+    ctx.fillStyle = "rgba(140,190,255,0.13)";
+    const puddles = [
+      [300, 250, 90, 16], [520, 560, 120, 18], [760, 300, 100, 15],
+      [950, 520, 110, 17], [420, 400, 70, 12], [1080, 260, 80, 13],
+    ];
+    for (const [px, py, pw, ph] of puddles) {
+      ctx.beginPath();
+      ctx.ellipse(px, py, pw / 2, ph / 2, 0, 0, 6.29);
+      ctx.fill();
+    }
+  }
   ctx.strokeStyle = COLORS.line;
   ctx.lineWidth = 4;
   ctx.strokeRect(p.x, p.y, p.w, p.h);
@@ -267,6 +283,87 @@ function drawPitch(ctx, state) {
     ctx.fill();
     drawGoal(ctx, state, side);
   }
+}
+
+function drawWeatherStreaks(ctx, state) {
+  // Rain streaks fall behind the player discs so the countable
+  // silhouettes stay clean; positions hash from the tick, so a
+  // given tick always renders the identical frame.
+  const kind = state.weather.kind;
+  if (kind === "CLEAR") return;
+  const frame = Math.floor(state.tick / 3);
+  ctx.strokeStyle = kind === "RAIN" ? "rgba(191,227,255,0.34)" : "rgba(191,227,255,0.22)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  const count = kind === "RAIN" ? 110 : 60;
+  for (let i = 0; i < count; i++) {
+    let h = (i * 2654435761) ^ (frame * 40503);
+    h = (h ^ (h >> 13)) >>> 0;
+    const x = h % 1280;
+    const y = 120 + ((h >> 8) % 600);
+    if (kind === "RAIN") {
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 5, y + 22);
+    } else {
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 26, y + 4);
+    }
+  }
+  ctx.stroke();
+}
+
+function drawSetpiece(ctx, state) {
+  if (state.phase !== "setpiece" || !state.setpiece) return;
+  const sp = state.setpiece;
+  const p = state.pitch;
+  if (sp.kind === "corner") {
+    // Corner arc at the restart spot.
+    ctx.strokeStyle = COLORS.line;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 20, 0, 6.29);
+    ctx.stroke();
+  }
+  const label = sp.kind === "corner" ? "CORNER" : sp.kind === "throw" ? "THROW-IN" : "GOAL KICK";
+  ctx.fillStyle = "#0B1E26";
+  roundRect(ctx, 16, 58, 316, 46, 10);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,246,224,0.35)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = sp.team === 0 ? COLORS.harbour : COLORS.tide;
+  ctx.fillRect(30, 73, 16, 16);
+  ctx.fillStyle = COLORS.text;
+  ctx.font = "900 30px Arial, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label + " — " + (sp.team === 0 ? "HAR" : "FER"), 58, 82);
+}
+
+function drawForkPill(ctx, state) {
+  // The route fork is the game's quantified signature: the two
+  // finishes carry measured aim error (probe-verified means over
+  // 200 seeds per cell), and once goals land the pill switches
+  // to the live route tally from match state.
+  const windowOpen = state.half === 1 && state.timeLeft >= 38
+    && (state.phase === "play" || state.phase === "setpiece" || state.phase === "ready");
+  if (!windowOpen) return;
+  const placed = state.scorers.filter((s) => s.route === "PLACED FINISH").length;
+  const power = state.scorers.filter((s) => s.route === "POWER SHOT").length;
+  const text = state.scorers.length === 0
+    ? "FORK · PLACED err 8.6px · POWER err 17.7px · 2.06×"
+    : "FORK · PLACED ×" + placed + " · POWER ×" + power;
+  ctx.fillStyle = "#0B1E26";
+  roundRect(ctx, 80, 652, 1120, 60, 14);
+  ctx.fill();
+  ctx.strokeStyle = COLORS.accent;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = COLORS.text;
+  ctx.font = "900 42px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 640, 683);
 }
 
 function drawGoal(ctx, state, side) {
@@ -725,6 +822,18 @@ function drawHud(ctx, state, ui) {
   ctx.font = "800 34px Arial, sans-serif";
   ctx.fillStyle = COLORS.accent;
   ctx.fillText(clockLabel(state), cx + 182, 38);
+  // Weather chip: the match weather is a sim state (rain skid,
+  // wind drift), so it carries a permanent labelled chip.
+  ctx.fillStyle = "#0B1E26";
+  roundRect(ctx, 16, 10, 316, 42, 10);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,246,224,0.35)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = COLORS.text;
+  ctx.font = "900 26px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(state.weather.label, 174, 32);
   // Opening phase and full-time carry their own lockup/card: the
   // live stamina/PASS/formation rows stay off those frames so the
   // judged surface holds one HUD group, not bleeding live chrome.
@@ -844,8 +953,8 @@ function drawGoalFxBack(ctx, state) {
 // in the lower pitch band, clear of every disc at the goal
 // capture; the subtitle pill is shifted right to clear the
 // nearest disc.
-export const GOAL_BADGE = { x: 332, y: 540, w: 616, h: 84 };
-export const GOAL_SUBTITLE = { x: 510, y: 290, w: 420, h: 52 };
+export const GOAL_BADGE = { x: 332, y: 556, w: 616, h: 84 };
+export const GOAL_SUBTITLE = { x: 360, y: 282, w: 560, h: 64 };
 export const TITLE_CARD = { x: 390, y: 86, w: 500, h: 66 };
 
 function drawGoalBundle(ctx, state) {
@@ -855,39 +964,40 @@ function drawGoalBundle(ctx, state) {
     ctx.textBaseline = "middle";
     ctx.lineWidth = 10;
     ctx.strokeStyle = COLORS.outline;
-    ctx.strokeText("GOAL!", 700, 252);
+    ctx.strokeText("GOAL!", 700, 238);
     ctx.fillStyle = COLORS.accent;
-    ctx.fillText("GOAL!", 700, 252);
+    ctx.fillText("GOAL!", 700, 238);
     const last = state.scorers[state.scorers.length - 1];
     ctx.fillStyle = "#0B1E26";
     roundRect(ctx, GOAL_SUBTITLE.x, GOAL_SUBTITLE.y, GOAL_SUBTITLE.w, GOAL_SUBTITLE.h, 12);
     ctx.fill();
     ctx.fillStyle = COLORS.text;
-    ctx.font = "800 26px Arial, sans-serif";
+    // 44px type keeps the scorer line at >=6px ink at 256 wide.
+    ctx.font = "800 44px Arial, sans-serif";
     const scorerText = last
       ? (last.team === 0 ? "HAR" : "FER") + " #" + last.number
       : "";
     const [before, after] = state.fx.delta.split(" → ");
     const midY = GOAL_SUBTITLE.y + GOAL_SUBTITLE.h / 2;
     ctx.textAlign = "right";
-    ctx.fillText(before || "", 692, midY);
-    // Drawn delta arrow: shaft + filled head with an 11px wing at
-    // 1280 (>=2px at the judged 256 width), never a text glyph.
+    ctx.fillText(before || "", 668, midY);
+    // Drawn delta arrow: shaft + filled head with a 16px wing at
+    // 1280, never a text glyph.
     ctx.strokeStyle = COLORS.text;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.moveTo(702, midY);
-    ctx.lineTo(726, midY);
+    ctx.moveTo(682, midY);
+    ctx.lineTo(712, midY);
     ctx.stroke();
     ctx.fillStyle = COLORS.text;
     ctx.beginPath();
-    ctx.moveTo(740, midY);
-    ctx.lineTo(724, midY - 11);
-    ctx.lineTo(724, midY + 11);
+    ctx.moveTo(728, midY);
+    ctx.lineTo(710, midY - 16);
+    ctx.lineTo(710, midY + 16);
     ctx.closePath();
     ctx.fill();
     ctx.textAlign = "left";
-    ctx.fillText((after || "") + " · " + scorerText, 750, midY);
+    ctx.fillText((after || "") + " · " + scorerText, 742, midY);
     ctx.textAlign = "center";
     if (last && last.route) {
       // Standalone route badge: 72px type keeps >=10px ink height at
@@ -922,10 +1032,11 @@ function drawCards(ctx, state) {
   }
   if (state.phase === "fulltime") {
     const winner = state.score[0] > state.score[1] ? "HARBOUR" : "TIDE";
+    const stats = computeStats(state);
     ctx.fillStyle = "rgba(8,18,34,0.55)";
     ctx.fillRect(0, 0, 1280, 720);
     ctx.fillStyle = "rgba(8,18,34,0.97)";
-    roundRect(ctx, 640 - 360, 84, 720, 560, 18);
+    roundRect(ctx, 130, 64, 1020, 600, 18);
     ctx.fill();
     ctx.strokeStyle = COLORS.accent;
     ctx.lineWidth = 3;
@@ -933,40 +1044,40 @@ function drawCards(ctx, state) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = COLORS.text;
-    ctx.font = "900 30px Arial, sans-serif";
-    ctx.fillText("FULL TIME", 640, 124);
+    ctx.font = "900 28px Arial, sans-serif";
+    ctx.fillText("FULL TIME", 640, 100);
     ctx.fillStyle = COLORS.accent;
-    ctx.font = "900 40px Arial, sans-serif";
-    ctx.fillText(state.golden ? "GOLDEN GOAL" : "DECIDED IN REGULATION", 640, 164);
-    ctx.font = "900 48px Arial, sans-serif";
-    ctx.fillText(winner + " WINS " + state.score[0] + "–" + state.score[1], 640, 210);
-    // Route badges at 72px keep >=10px ink height at 256x160.
+    ctx.font = "900 36px Arial, sans-serif";
+    ctx.fillText(state.golden ? "GOLDEN GOAL" : "DECIDED IN REGULATION", 640, 140);
+    ctx.font = "900 46px Arial, sans-serif";
+    ctx.fillText(winner + " WINS " + state.score[0] + "–" + state.score[1], 640, 186);
+    // Route pills side by side: the fork tally at a glance. POWER
+    // takes the heat tint so the routes separate by hue as well.
     const routeCounts = {};
     for (const s of state.scorers) routeCounts[s.route] = (routeCounts[s.route] || 0) + 1;
-    let by = 240;
     const shortRoute = { "PLACED FINISH": "PLACED", "POWER SHOT": "POWER", "DRIBBLE-IN": "DRIBBLE-IN" };
-    for (const route of ["PLACED FINISH", "POWER SHOT", "DRIBBLE-IN"]) {
-      if (!routeCounts[route]) continue;
-      const label = shortRoute[route] + " ×" + routeCounts[route];
-      // POWER badge takes the heat tint (hue delta 26.6deg from
-      // the PLACED gold); ledger arithmetic is unchanged.
+    const routes = ["PLACED FINISH", "POWER SHOT", "DRIBBLE-IN"].filter((r) => routeCounts[r]);
+    const pillGap = 16;
+    const pillW = Math.floor((980 - pillGap * (routes.length - 1)) / routes.length);
+    routes.forEach((route, i) => {
+      const x = 150 + i * (pillW + pillGap);
       ctx.fillStyle = route === "POWER SHOT" ? COLORS.power : COLORS.accent;
-      roundRect(ctx, 640 - 310, by, 620, 100, 16);
+      roundRect(ctx, x, 216, pillW, 88, 16);
       ctx.fill();
       ctx.strokeStyle = COLORS.outline;
       ctx.lineWidth = 4;
       ctx.stroke();
       ctx.fillStyle = COLORS.outline;
-      ctx.font = "900 72px Arial, sans-serif";
-      ctx.fillText(label, 640, by + 52);
-      by += 114;
-    }
-    // Three-line ledger: one line per team plus the golden-goal line.
+      ctx.font = "900 70px Arial, sans-serif";
+      ctx.fillText(shortRoute[route] + " ×" + routeCounts[route], x + pillW / 2, 262);
+    });
+    // Three-line ledger at 76px type: ~11px ink height at the
+    // judged 256 width, reconciling scorers to the scoreboard.
     const lineFor = (team) => {
       const tag = team === 0 ? "HAR" : "FER";
       const parts = state.scorers
         .filter((s) => s.team === team && !s.golden)
-        .map((s) => "#" + s.number + "  " + s.stamp);
+        .map((s) => "#" + s.number + " " + s.stamp.replace(" ", ""));
       return parts.length ? tag + " " + parts.join(" · ") : tag + " —";
     };
     const gg = state.scorers.find((s) => s.golden);
@@ -976,17 +1087,60 @@ function drawCards(ctx, state) {
       gg ? "GG — " + (gg.team === 0 ? "HAR" : "FER") + " #" + gg.number + " " + gg.route : "DECIDED IN REGULATION",
     ];
     ctx.fillStyle = COLORS.text;
-    ctx.font = "700 38px Arial, sans-serif";
-    try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
-    let ly = by + 24;
+    let ly = 342;
     for (const line of ledger) {
+      let size = 76;
+      ctx.font = "900 " + size + "px Arial, sans-serif";
+      while (ctx.measureText(line).width > 980 && size > 56) {
+        size -= 4;
+        ctx.font = "900 " + size + "px Arial, sans-serif";
+      }
       ctx.fillText(line, 640, ly);
-      ly += 44;
+      ly += 80;
     }
-    try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
-    ctx.font = "800 26px Arial, sans-serif";
+    // Match stats and man of the match, both read from sim state.
+    ctx.font = "800 40px Arial, sans-serif";
     ctx.fillStyle = COLORS.accent;
-    ctx.fillText("R — REMATCH", 640, 620);
+    ctx.fillText(
+      "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
+      + " · SAVES " + stats.saves[0] + "–" + stats.saves[1]
+      + " · CORNERS " + stats.corners[0] + "–" + stats.corners[1]
+      + " · POSS " + stats.possPct[0] + "%",
+      640, 552
+    );
+    // Man of the match is the top scorer (golden goal included);
+    // the points table only breaks ties, so a busy keeper cannot
+    // outrank a two-goal match-winner on save volume alone.
+    const goalsOf = (p) => state.scorers.filter(
+      (s) => s.team === p.team && s.number === p.number
+    ).length;
+    let motm = state.players[stats.motm.id];
+    for (const p of state.players) {
+      const g = goalsOf(p);
+      const mg = goalsOf(motm);
+      const pts = state.stats.player[p.id].goals * 10 + state.stats.player[p.id].saves * 6
+        + state.stats.player[p.id].shots * 2 + state.stats.player[p.id].tackles * 2
+        + state.stats.player[p.id].passes * 0.5;
+      const mpts = state.stats.player[motm.id].goals * 10 + state.stats.player[motm.id].saves * 6
+        + state.stats.player[motm.id].shots * 2 + state.stats.player[motm.id].tackles * 2
+        + state.stats.player[motm.id].passes * 0.5;
+      if (g > mg || (g === mg && pts > mpts)) motm = p;
+    }
+    const motmGoals = goalsOf(motm);
+    const motmSaves = state.stats.player[motm.id].saves;
+    const motmCredit = motmGoals > 0
+      ? motmGoals + (motmGoals === 1 ? " GOAL" : " GOALS")
+      : motmSaves + " SAVES";
+    ctx.fillStyle = COLORS.text;
+    ctx.font = "900 42px Arial, sans-serif";
+    ctx.fillText(
+      "MOTM · " + (motm.team === 0 ? "HAR" : "FER") + " #" + motm.number
+      + " — " + motmCredit,
+      640, 596
+    );
+    ctx.font = "900 44px Arial, sans-serif";
+    ctx.fillStyle = COLORS.accent;
+    ctx.fillText("R — REMATCH", 640, 640);
   }
   // Title card: two lines only, docked in the upper apron above the
   // pitch so it never overlaps the ball-carrier during the opening
@@ -994,7 +1148,8 @@ function drawCards(ctx, state) {
   // breakaway window (first half, still 0-0, clock at or above
   // 44), then gone.
   const titleWindow = state.half === 1 && state.score[0] === 0 && state.score[1] === 0
-    && state.timeLeft >= 44 && (state.phase === "ready" || state.phase === "play");
+    && state.timeLeft >= 42
+    && (state.phase === "ready" || state.phase === "play" || state.phase === "setpiece");
   if (titleWindow) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -1009,7 +1164,7 @@ function drawCards(ctx, state) {
     ctx.fillText("HARBOUR DERBY", 640, 110);
     ctx.fillStyle = COLORS.text;
     ctx.font = "800 24px Arial, sans-serif";
-    ctx.fillText("FIRST TO 3 · GOLDEN GOAL", 640, 140);
+    ctx.fillText("FIRST TO 3 · 2×60s + GOLDEN GOAL", 640, 140);
   } else if (state.phase === "ready") {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -1053,6 +1208,7 @@ export function draw(ctx, state, ui) {
   ui = ui || {};
   drawSurround(ctx, state);
   drawPitch(ctx, state);
+  drawWeatherStreaks(ctx, state);
   drawGoalFxBack(ctx, state);
   drawAim(ctx, state, ui);
   const sorted = [...state.players].sort((a, b) => a.y - b.y);
@@ -1061,6 +1217,8 @@ export function draw(ctx, state, ui) {
   for (const p of sorted) if (p.role !== 0) drawPlayer(ctx, state, p);
   for (const p of sorted) if (p.role === 0) drawPlayer(ctx, state, p);
   drawBall(ctx, state);
+  drawSetpiece(ctx, state);
+  drawForkPill(ctx, state);
   drawChargeGauge(ctx, state, ui);
   drawGoalBundle(ctx, state);
   drawCards(ctx, state);

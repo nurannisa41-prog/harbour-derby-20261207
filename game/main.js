@@ -18,7 +18,9 @@ const shot = params.get("shot");
 const seed = Number(params.get("seed") || STAGE_SEED);
 
 if (shot) {
-  const stopAt = { cover: "cover", shape: "shape", goal: "goal", fulltime: "fulltime" }[shot];
+  // "setpiece" aliases the cover capture: the R2 cover frame is
+  // the corner set piece.
+  const stopAt = { cover: "cover", setpiece: "cover", shape: "shape", goal: "goal", fulltime: "fulltime" }[shot];
   const result = runStaging(seed, stopAt);
   const ui = { aim: result.state.aim, pillRects: [] };
   draw(ctx, result.state, ui);
