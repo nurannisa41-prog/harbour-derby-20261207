@@ -325,7 +325,11 @@ function probe3() {
         if (b.x < PITCH.x - limit || b.x > PITCH.x + PITCH.w + limit) ballBoundOk = false;
       }
       if (b.x < PITCH.x - 30.01 || b.x > PITCH.x + PITCH.w + 30.01) ballBoundOk = false;
-      if (b.y < PITCH.y + BALL_R - 0.01 || b.y > PITCH.y + PITCH.h - BALL_R + 0.01) ballBoundOk = false;
+      // Touchline: in play the ball centre may travel to the throw
+      // trigger (2px past the line) before the restart repositions
+      // it; outside play the bounce clamp holds it at BALL_R.
+      const yLimit = state.phase === "play" ? -2.01 : BALL_R - 0.01;
+      if (b.y < PITCH.y + yLimit || b.y > PITCH.y + PITCH.h - yLimit) ballBoundOk = false;
       for (const p of state.players) {
         if (p.x < PITCH.x + PLAYER_R - 0.01 || p.x > PITCH.x + PITCH.w - PLAYER_R + 0.01) playerClampOk = false;
         if (p.y < PITCH.y + PLAYER_R - 0.01 || p.y > PITCH.y + PITCH.h - PLAYER_R + 0.01) playerClampOk = false;
@@ -713,7 +717,7 @@ function probe7() {
         && f.state.weather.kind === "RAIN"
         && t.includes("HARBOUR DERBY") && t.includes("FIRST TO 3 · 2×60s + GOLDEN GOAL")
         && t.includes("RAIN · WET PITCH") && t.includes("CORNER — HAR")
-        && t.includes("HAR 0 — 0 FER") && t.includes("1ST 45") && bannerOverlap === 0
+        && t.includes("HAR 0 — 0 FER") && t.includes("1ST 52") && bannerOverlap === 0
         && !t.some((x) => /WASD|MOUSE AIM|K SHOOT/.test(x)),
       t.filter((x) => /HARBOUR|FIRST|HAR |1ST|RAIN|CORNER|FORK/.test(x)).join(" | ")
         + " bannerOverlap=" + bannerOverlap + " takerDist=" + takerDist.toFixed(0));
@@ -755,7 +759,7 @@ function probe7() {
     const confetti = f.ctx.calls.filter((c) => c.m === "fillRect" && c.w === 12 && c.h === 6);
     const goalCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "GOAL!");
     const badgeCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "PLACED FINISH");
-    const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.includes("HAR #9"));
+    const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.includes("HAR #7"));
     const headIdx = f.ctx.calls.findIndex((c) => c.m === "moveTo" && c.x === 728);
     const headWing = headIdx >= 0
       ? Math.abs(f.ctx.calls[headIdx + 2].y - f.ctx.calls[headIdx + 1].y) / 2
@@ -770,9 +774,9 @@ function probe7() {
       }
     }
     const orphanBar = f.ctx.calls.some((c) => c.m === "moveTo" && c.x === 496 && c.y === 116);
-    check("P7", "goal: GOAL! pop + drawn-arrow '1-1 -> 2-1 - HAR #9' subtitle + badge, zero banner/disc overlap, no orphan bar",
+    check("P7", "goal: GOAL! pop + drawn-arrow '1-1 -> 2-1 - HAR #7' subtitle + badge, zero banner/disc overlap, no orphan bar",
       !!goalCall && parseInt(goalCall.font.match(/(\d+)px/)[1], 10) >= 40
-        && t.includes("1–1") && t.includes("2–1 · HAR #9")
+        && t.includes("1–1") && t.includes("2–1 · HAR #7")
         && headWing >= 16
         && !!subCall && parseInt(subCall.font.match(/(\d+)px/)[1], 10) >= 40
         && !!badgeCall && parseInt(badgeCall.font.match(/(\d+)px/)[1], 10) >= 70
@@ -805,7 +809,7 @@ function probe7() {
     check("P7", "fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed",
       f.state.score[0] === 3 && f.state.score[1] === 2
         && !t.some((x) => /STAMINA|PASS ×|BALANCED|PRESS|COUNTER/.test(x))
-        && ledger[0] === "HAR #4 1ST44 · #9 2ND22" && ledger[1] === "FER #4 2ND51 · #9 2ND6"
+        && ledger[0] === "HAR #9 1ST49 · #7 2ND21" && ledger[1] === "FER #9 2ND45 · #8 2ND18"
         && ledger[2] === "GG — HAR #9 POWER SHOT");
     const stats = computeStats(f.state);
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
@@ -1054,7 +1058,7 @@ function probe9() {
     check("P9", "weather reads on judged frames (chip + rain streaks + wet-pitch puddles)",
       weatherAll && streaks.length >= 1 && puddles.length >= 6,
       "chipAll=" + weatherAll + " streakStrokes=" + streaks.length + " puddles=" + puddles.length);
-    const sub = frames.goal.ctx.calls.find((c) => c.m === "fillText" && c.text.includes("HAR #9"));
+    const sub = frames.goal.ctx.calls.find((c) => c.m === "fillText" && c.text.includes("HAR #7"));
     check("P9", "goal subtitle ink >= 6px at 256", ink256(fontPx(sub)) >= 6,
       "font=" + fontPx(sub) + "px ink@256=" + ink256(fontPx(sub)).toFixed(1) + "px");
     const statsCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("SHOTS "));

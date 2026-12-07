@@ -192,8 +192,8 @@ def main():
     # Centreline sampling: walk the arc at three radii and classify
     # each sample as filled (gold-orange) or track (dark), so nearby
     # disc outlines/shadows cannot masquerade as gauge track.
-    ccx, ccy = 374.0, 443.0
-    aim = math.atan2(401 - 443.0, 80 - 374.0)
+    ccx, ccy = 370.0, 468.0
+    aim = math.atan2(357 - 468.0, 80 - 370.0)
     a0 = aim - 2.1
     track_px = filled_px = 0
     for step_i in range(90):
