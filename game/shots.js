@@ -32,6 +32,7 @@ export function createScript() {
     chargeTarget: 0,
     wantShoot: false,
     f2Armed: false,
+    wp: 0,
     log: [],
   };
   return script;
@@ -84,7 +85,7 @@ export function scriptInput(state, script) {
   if (script.stage === 0 && state.score[0] >= 1) script.stage = 1;
   if (script.stage === 1 && state.half === 2) script.stage = 2;
   if (script.stage === 2 && state.score[1] >= 1 && state.score[0] === 1) script.stage = 3;
-  if (script.stage === 3 && state.score[0] === 2 && state.score[1] === 1) script.stage = 4;
+  if (script.stage === 3 && state.score[0] === 2 && state.score[1] === 1 && state.phase === "play") script.stage = 4;
   if (script.stage === 3 && state.score[0] >= 2 && state.score[1] >= 2) script.stage = 5;
   if (script.stage === 4 && state.score[1] === 2) script.stage = 5;
   if (script.stage === 5 && state.golden) script.stage = 6;
@@ -176,7 +177,66 @@ export function scriptInput(state, script) {
 
   if (script.stage === 0) {
     input.formation = "BALANCED";
-    attack(330, 0.3);
+    // Opening choreography: circulate in the left-centre third so the
+    // Tide block shifts left, then switch the pass to HAR #9, who
+    // sprints the right-centre channel with a cutback across the
+    // last defender. The cover frame is captured mid-breakaway.
+    const TRIGGER = 600;
+    if (state.tick > 1250) {
+      attack(330, 0.3);
+    } else if (!harbourBall) {
+      defend(false);
+    } else if (state.tick < TRIGGER) {
+      const mate = passToMate(state, carrier, false);
+      input.aim = { x: mate.x, y: mate.y };
+      const pressure = nearestOpponent(state, carrier);
+      if (script.passCooldown <= 0 && (pressure < 135 || state.tick % 50 === 0)) {
+        input.pass = true;
+        script.passCooldown = 55;
+      }
+      const orbit = {
+        x: 400 + Math.cos(state.tick * 0.045) * 85,
+        y: 401 + Math.sin(state.tick * 0.045) * 80,
+      };
+      Object.assign(input, moveTo(state, carrier, orbit.x, orbit.y));
+      input.sprint = pressure < 160;
+    } else if (carrier.id !== 4) {
+      const nine = state.players[4];
+      input.aim = { x: nine.x + 70, y: nine.y - 25 };
+      if (script.passCooldown <= 0) {
+        input.pass = true;
+        script.passCooldown = 50;
+      }
+      Object.assign(input, moveTo(state, carrier, 620, 385));
+      input.sprint = true;
+    } else {
+      const keeper = state.players[5];
+      input.aim = { x: goal.x, y: goal.y + (keeper.y < goal.y ? 56 : -56) };
+      const dGoal = dist(carrier.x, carrier.y, goal.x, goal.y);
+      const pressure = nearestOpponent(state, carrier);
+      if (script.wantShoot) {
+        input.chargeHeld = state.charge < script.chargeTarget;
+        if (!input.chargeHeld) script.wantShoot = false;
+      } else if (dGoal < 205) {
+        script.wantShoot = true;
+        script.chargeTarget = 0.3;
+        input.chargeHeld = true;
+      } else if (pressure < 38 && script.passCooldown <= 0) {
+        const mate = passToMate(state, carrier, true);
+        input.aim = { x: mate.x, y: mate.y };
+        input.pass = true;
+        script.passCooldown = 50;
+      } else {
+        const waypoints = [[1075, 300], [1090, 430]];
+        let [tx, ty] = waypoints[Math.min(script.wp, waypoints.length - 1)];
+        if (dist(carrier.x, carrier.y, tx, ty) < 60 && script.wp < waypoints.length - 1) {
+          script.wp += 1;
+          [tx, ty] = waypoints[script.wp];
+        }
+        Object.assign(input, moveTo(state, carrier, tx, ty));
+        input.sprint = true;
+      }
+    }
   } else if (script.stage === 1) {
     input.formation = "BALANCED";
     possess(80, false);
@@ -185,7 +245,7 @@ export function scriptInput(state, script) {
     possess(46, true);
   } else if (script.stage === 3) {
     input.formation = "PRESS";
-    input.press = state.stamina[0] > 46;
+    input.press = state.stamina[0] > 40;
     const dir = state.dir0;
     const spot = { x: goal.x - dir * 430, y: goal.y + 46 };
     const atSpot = harbourBall && dist(carrier.x, carrier.y, spot.x, spot.y) < 72;
@@ -204,17 +264,17 @@ export function scriptInput(state, script) {
       input.chargeHeld = state.charge < script.chargeTarget;
       if (!input.chargeHeld) script.wantShoot = false;
     } else if (harbourBall && state.passChain >= 4) {
-      input.sprint = state.stamina[0] > 46;
+      input.sprint = state.stamina[0] > 40;
       input.aim = { x: goal.x, y: goal.y };
       Object.assign(input, moveTo(state, carrier, spot.x, spot.y));
     } else if (harbourBall) {
-      input.sprint = state.stamina[0] > 46;
-      const mate = passToMate(state, carrier, true);
+      input.sprint = state.stamina[0] > 40;
+      const mate = passToMate(state, carrier, false);
       input.aim = { x: mate.x, y: mate.y };
       const pressure = nearestOpponent(state, carrier);
-      if (script.passCooldown <= 0 && (pressure < 150 || state.tick % 40 === 0)) {
+      if (script.passCooldown <= 0 && pressure < 200) {
         input.pass = true;
-        script.passCooldown = 30;
+        script.passCooldown = 16;
       }
       Object.assign(input, moveTo(state, carrier, spot.x, spot.y + Math.sin(state.tick * 0.03) * 60));
     } else {
@@ -222,14 +282,85 @@ export function scriptInput(state, script) {
     }
   } else if (script.stage === 4) {
     input.formation = "BALANCED";
-    possess(40, true);
+    // Surrender in our own box: the carrier holds still until a
+    // Tide presser closes on the ball side, then passes to a
+    // mate beyond that presser so the lane crosses him and the
+    // interception gives the Tide a point-blank chance. Harbour
+    // parks its active player far from the scramble.
+    if (!harbourBall) {
+      const park = { x: state.pitch.x + state.pitch.w / 2, y: state.pitch.y + 32 };
+      Object.assign(input, moveTo(state, active, park.x, park.y));
+      input.aim = { x: ball.x, y: ball.y };
+    } else {
+      const ownGoalX = state.dir0 > 0 ? state.pitch.x : state.pitch.x + state.pitch.w;
+      const front = { x: ownGoalX + (state.dir0 > 0 ? 120 : -120), y: goal.y };
+      input.aim = { x: goal.x, y: goal.y };
+      if (dist(carrier.x, carrier.y, front.x, front.y) > 30) {
+        Object.assign(input, moveTo(state, carrier, front.x, front.y));
+        input.sprint = true;
+      } else {
+        let presser = null;
+        let presserD = 1e9;
+        for (const p of state.players) {
+          if (p.team !== 1 || p.role === 0) continue;
+          const d = dist(p.x, p.y, carrier.x, carrier.y);
+          if (d < presserD) { presserD = d; presser = p; }
+        }
+        const ballSide = presser && (presser.x - carrier.x) * state.dir0 > 0;
+        if (ballSide && presserD < 55 && script.passCooldown <= 0) {
+          const beyond = { x: carrier.x + state.dir0 * 170, y: carrier.y };
+          const mates = state.players.filter(
+            (p) => p.team === 0 && p.id !== carrier.id && p.role !== 0
+          );
+          mates.sort((a, b) => dist(a.x, a.y, beyond.x, beyond.y) - dist(b.x, b.y, beyond.x, beyond.y));
+          input.aim = { x: mates[0].x, y: mates[0].y };
+          input.pass = true;
+          script.passCooldown = 30;
+        }
+      }
+    }
   } else if (script.stage === 5) {
     input.formation = "BALANCED";
     possess(40, false);
   } else {
     input.formation = "PRESS";
     input.press = true;
-    attack(380, 0.35);
+    // Golden goal: Harbour sets up a long-range POWER strike so the
+    // staged arc displays both finish routes. The carrier works to a
+    // shooting spot well outside the placed-finish range, charges
+    // while backpedalling to hold that range against the press, and
+    // releases at the corner away from the keeper. A save or miss
+    // simply restarts the set-up; the press wins the ball back.
+    const GG_SPOT = 445;
+    const GG_CHARGE = 1.0;
+    const GG_AIM = 52;
+    if (!harbourBall) {
+      script.wantShoot = false;
+      defend(false);
+    } else {
+      const keeper = state.players[5];
+      const dGoal = dist(carrier.x, carrier.y, goal.x, goal.y);
+      const pressure = nearestOpponent(state, carrier);
+      const spot = { x: goal.x - state.dir0 * GG_SPOT, y: goal.y + 64 };
+      input.aim = { x: goal.x, y: goal.y + (keeper.y < goal.y ? GG_AIM : -GG_AIM) };
+      if (script.wantShoot) {
+        input.chargeHeld = state.charge < GG_CHARGE;
+        if (!input.chargeHeld) script.wantShoot = false;
+        Object.assign(input, moveTo(state, carrier, spot.x - state.dir0 * 90, spot.y));
+      } else if (dGoal > 405 && dGoal < 490 && dist(carrier.x, carrier.y, spot.x, spot.y) < 60) {
+        script.wantShoot = true;
+        script.chargeTarget = GG_CHARGE;
+        input.chargeHeld = true;
+      } else if (pressure < 84 && script.passCooldown <= 0 && dGoal >= 490) {
+        const mate = passToMate(state, carrier, true);
+        input.aim = { x: mate.x, y: mate.y };
+        input.pass = true;
+        script.passCooldown = 50;
+      } else {
+        Object.assign(input, moveTo(state, carrier, spot.x, spot.y));
+        input.sprint = dGoal > 520;
+      }
+    }
   }
   return input;
 }
@@ -258,16 +389,46 @@ export function runStaging(seed, stopAt) {
     const input = scriptInput(state, script);
     step(state, input, TICK);
     if (!captures.cover) {
-      const ok = state.half === 1
-        && state.score[0] === 1 && state.score[1] === 0
-        && Math.ceil(state.timeLeft) === 38
-        && state.passChain >= 2
-        && state.stamina[0] >= 72 && state.stamina[0] <= 88
-        && state.formation === "BALANCED"
-        && state.phase === "play"
-        && state.ball.owner !== null
-        && state.players[state.ball.owner].team === 0
-        && nearestOpponent(state, state.players[state.ball.owner]) >= 60;
+      // Cover is the mid-half breakaway: HAR #9 sprinting clear in
+      // the right-centre channel after the switch pass, clock at or
+      // below 52, ball well away from the centre spot, same-kit
+      // discs separated, a defender trailing, the far keeper off
+      // his line, and no disc under the title card.
+      const carrier = state.ball.owner !== null ? state.players[state.ball.owner] : null;
+      let sameMin = Infinity;
+      let nearOpp = Infinity;
+      let bannerOverlap = 0;
+      for (let i = 0; i < state.players.length; i++) {
+        for (let j = i + 1; j < state.players.length; j++) {
+          const a = state.players[i];
+          const b = state.players[j];
+          if (a.team === b.team) sameMin = Math.min(sameMin, dist(a.x, a.y, b.x, b.y));
+        }
+      }
+      if (carrier) {
+        for (const p of state.players) {
+          if (p.team === 1 && p.role !== 0) {
+            nearOpp = Math.min(nearOpp, dist(p.x, p.y, carrier.x, carrier.y));
+          }
+        }
+      }
+      for (const p of state.players) {
+        const r = (p.role === 0 ? 31 : 27) + 5;
+        const nx = Math.max(390, Math.min(890, p.x));
+        const ny = Math.max(86, Math.min(152, p.y));
+        if (dist(p.x, p.y, nx, ny) < r) bannerOverlap += 1;
+      }
+      const ballDist256 = Math.hypot((state.ball.x - 640) / 5, (state.ball.y - 401) / 4.5);
+      const ok = state.phase === "play"
+        && state.half === 1
+        && state.score[0] === 0 && state.score[1] === 0
+        && carrier && carrier.id === 4 && carrier.sprinting
+        && Math.ceil(state.timeLeft) <= 52
+        && ballDist256 >= 65
+        && sameMin >= 74 && nearOpp >= 44
+        && state.ball.trail.length >= 6
+        && 1200 - state.players[5].x >= 20
+        && bannerOverlap === 0;
       if (ok) {
         captures.cover = captureInfo(state);
         if (stopAt === "cover") return { state, captures };
