@@ -1,0 +1,36 @@
+/* style.css — page frame for HARBOUR DERBY.
+   The game renders entirely on one 1280x720 canvas; HUD minimums
+   (score/clock numerals, pill labels, contrast) live in render.js. */
+
+:root {
+  --night: #0d1b2e;
+  --pill: #0b1e26;
+  --text: #fff6e0;
+  --accent: #ffc94d;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--night);
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+#status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
