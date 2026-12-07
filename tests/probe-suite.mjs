@@ -929,7 +929,8 @@ function probe9() {
     check("P9", "goal frame: tactic HUD hidden behind GOAL bundle", !goalTactic);
   }
   {
-    const gaugePct = frames.shape.ctx.calls.find((c) => c.m === "fillText" && /^\d+%$/.test(c.text) && fontPx(c) === 24);
+    const gaugePct = frames.shape.ctx.calls.find((c) => c.m === "fillText" && /^\d+%$/.test(c.text)
+      && c.text === Math.round(frames.shape.state.charge * 100) + "%" && fontPx(c) >= 28);
     const carrier = frames.shape.state.players[frames.shape.state.ball.owner];
     const gaugeArcs = frames.shape.ctx.calls.filter((c) => c.m === "arc" && c.r === 54 && c.lw === 14
       && Math.abs(c.x - carrier.x) < 1 && Math.abs(c.y - carrier.y) < 1);
@@ -938,8 +939,8 @@ function probe9() {
     const sweepTotal = track.length ? track[0].a1 - track[0].a0 : 0;
     const filledSweep = filled.reduce((sum, c) => sum + (c.a1 - c.a0), 0);
     const ratio = sweepTotal > 0 ? filledSweep / sweepTotal : 0;
-    check("P9", "charge gauge: curved arc >=10px, dark track + gold-orange sweep ratio 0.55-0.85, % >=24px",
-      track.length === 1 && filled.length === 3 && ratio >= 0.55 && ratio <= 0.85 && fontPx(gaugePct) >= 24,
+    check("P9", "charge gauge: curved arc >=10px, dark track + gold-orange sweep ratio 0.55-0.85, % >=28px",
+      track.length === 1 && filled.length === 3 && ratio >= 0.55 && ratio <= 0.85 && fontPx(gaugePct) >= 28,
       "track=" + track.length + " filledSegs=" + filled.length + " ratio=" + ratio.toFixed(2) + " pct=" + (gaugePct ? gaugePct.text : "missing"));
     const ball = frames.goal.state.ball;
     const ballArc = frames.goal.ctx.calls.find((c) => c.m === "arc" && Math.abs(c.x - ball.x) < 1 && Math.abs(c.y - ball.y) < 1 && c.r > 30);

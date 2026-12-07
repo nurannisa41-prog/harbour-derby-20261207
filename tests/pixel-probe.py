@@ -233,25 +233,29 @@ def main():
         r = (max(lum(teal_avg), lum(sp)) + 0.05) / (min(lum(teal_avg), lum(sp)) + 0.05)
         check(f"teal vs {label} >= 3.7:1 (pixel-sampled)", r >= 3.7, f"{r:.2f}:1 pitch={sp}")
 
-    # Outline thinnest point: scan row through a teal disc centre.
+    # Outline thinnest point: scan rows through a teal disc
+    # centre. Pick the leftmost teal disc deterministically
+    # (component scan order is not stable across renders), and
+    # take the best dark run over centre+-2 rows: a keeper's
+    # centre row legitimately carries its gold stripe, which
+    # thins that one row's run without thinning the outline.
     teal_discs = [c for c in comps
                   if sum(1 for p in c if is_teal(cover.getpixel(p))) > sum(1 for p in c if is_amber(cover.getpixel(p)))]
     if teal_discs:
+        teal_discs.sort(key=lambda c: sum(p[0] for p in c) / len(c))
         c = teal_discs[0]
         cy = round(sum(p[1] for p in c) / len(c))
         cx = round(sum(p[0] for p in c) / len(c))
-        row = [cover.getpixel((x, cy)) for x in range(max(0, cx - 9), min(w, cx + 10))]
-        dark_runs = []
-        run = 0
-        for px in row:
-            if lum(px) < 0.06:
-                run += 1
-            elif run:
-                dark_runs.append(run)
-                run = 0
-        if run:
-            dark_runs.append(run)
-        thick = max(dark_runs) if dark_runs else 0
+        thick = 0
+        for yy in range(max(0, cy - 2), min(h, cy + 3)):
+            row = [cover.getpixel((x, yy)) for x in range(max(0, cx - 9), min(w, cx + 10))]
+            run = 0
+            for px in row:
+                if lum(px) < 0.06:
+                    run += 1
+                    thick = max(thick, run)
+                else:
+                    run = 0
         check("outline reads >=2px at 256 (dark run on disc row)", thick >= 2, f"darkRun={thick}px disc@({cx},{cy})")
     else:
         check("outline reads >=2px at 256", False, "no teal disc found")
@@ -299,7 +303,10 @@ def main():
     check("FT PLACED badge ink >= 10px at 256", ft_ink >= 10, f"ink={ft_ink}px")
     ledger_bands = []
     in_band = False
-    for y in range(80, 123):
+    # Ledger text rows sit below the route badges (256-rows
+    # ~104-132). The old y80-123 window counted the gold POWER
+    # badge itself as a row; scan the ledger block only.
+    for y in range(100, 140):
         light = sum(1 for x in range(40, 216) if lum(ft.getpixel((x, y))) > 0.5)
         if light >= 12 and not in_band:
             ledger_bands.append(y)
@@ -307,6 +314,23 @@ def main():
         elif light < 12:
             in_band = False
     check("FT ledger = 3 text rows at 256", len(ledger_bands) == 3, f"rows={len(ledger_bands)} at y={ledger_bands}")
+
+    # POWER badge tint: hue separation from the PLACED gold badge
+    # plus dark-text contrast, sampled from badge interiors.
+    import colorsys
+    import statistics as _stats
+    def badge_median(y0, y1):
+        px = [ft.getpixel((x, y)) for y in range(y0, y1) for x in range(70, 92)]
+        return tuple(int(_stats.median(p[i] for p in px)) for i in range(3))
+    placed_fill = badge_median(56, 66)
+    power_fill = badge_median(82, 92)
+    def hue_deg(rgb):
+        return colorsys.rgb_to_hsv(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255)[0] * 360
+    hue_delta = abs(hue_deg(power_fill) - hue_deg(placed_fill))
+    text_ratio = (lum(power_fill) + 0.05) / (lum(DARK) + 0.05)
+    check("FT POWER badge hue delta >= 18deg vs PLACED gold", hue_delta >= 18,
+          f"delta={hue_delta:.1f}deg placed={placed_fill} power={power_fill}")
+    check("FT POWER badge text contrast >= 4.5:1", text_ratio >= 4.5, f"{text_ratio:.2f}:1")
 
     print(f"pixel checks failures={len(fails)}")
     sys.exit(1 if fails else 0)
