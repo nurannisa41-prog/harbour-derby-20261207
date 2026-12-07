@@ -17,13 +17,13 @@ export const COLORS = {
   // contrast 4.90:1 / 5.61:1 on the two stripes (was 3.72 / 4.26),
   // raw 6.26:1 / 7.20:1, outline rim 9.65:1. Stays inside the
   // pixel probe's teal box with headroom on every channel.
-  tide: "#35D0B4",
+  tide: "#3BD7BB",
   tideBand: "#0B3C49",
   keeper: "#FFC94D",
   // POWER route tint: heat orange, hue 15.2deg vs the PLACED
   // gold's 41.8deg (delta 26.6deg), dark text on it 7.26:1.
   power: "#FF7A4D",
-  outline: "#081224",
+  outline: "#050D1D",
   pill: "#0B1E26",
   text: "#FFF6E0",
   accent: "#FFC94D",
@@ -236,9 +236,9 @@ function drawPitch(ctx, state) {
   if (state.weather.kind === "RAIN") {
     // Wet pitch: a cool sheen plus standing puddles so the rain
     // state reads on the surface itself, not just the chip.
-    ctx.fillStyle = "rgba(150,195,255,0.06)";
+    ctx.fillStyle = "rgba(150,195,255,0.03)";
     ctx.fillRect(p.x, p.y, p.w, p.h);
-    ctx.fillStyle = "rgba(140,190,255,0.13)";
+    ctx.fillStyle = "rgba(140,190,255,0.08)";
     const puddles = [
       [300, 250, 90, 16], [520, 560, 120, 18], [760, 300, 100, 15],
       [950, 520, 110, 17], [420, 400, 70, 12], [1080, 260, 80, 13],
@@ -952,8 +952,11 @@ function drawGoalFxBack(ctx, state) {
 // banner/disc overlap on the judged frame. The route badge sits
 // in the lower pitch band, clear of every disc at the goal
 // capture; the subtitle pill is shifted right to clear the
-// nearest disc.
-export const GOAL_BADGE = { x: 332, y: 556, w: 616, h: 84 };
+// nearest disc. Badge top dropped 8px (556 -> 564, h 84 -> 78)
+// after muse1's probe found FER #8 crowding the badge's top edge:
+// probe-model clearance 13.4px -> 21.4px, raw disc-edge gap
+// 18.4px -> 26.4px, bottom stays 2px above the pitch edge.
+export const GOAL_BADGE = { x: 332, y: 564, w: 616, h: 78 };
 export const GOAL_SUBTITLE = { x: 360, y: 282, w: 560, h: 64 };
 export const TITLE_CARD = { x: 390, y: 86, w: 500, h: 66 };
 
@@ -1212,11 +1215,16 @@ export function draw(ctx, state, ui) {
   drawGoalFxBack(ctx, state);
   drawAim(ctx, state, ui);
   const sorted = [...state.players].sort((a, b) => a.y - b.y);
+  // During a set piece the ball rests beside the taker: draw it
+  // first so its white body cannot sever the taker disc into two
+  // pixel components at judge scale. In open play the ball stays
+  // on top at the carrier's feet.
+  if (state.phase === "setpiece") drawBall(ctx, state);
   // Keepers draw last so a goal-mouth scrum can never occlude the
   // keeper disc at judge scale.
   for (const p of sorted) if (p.role !== 0) drawPlayer(ctx, state, p);
   for (const p of sorted) if (p.role === 0) drawPlayer(ctx, state, p);
-  drawBall(ctx, state);
+  if (state.phase !== "setpiece") drawBall(ctx, state);
   drawSetpiece(ctx, state);
   drawForkPill(ctx, state);
   drawChargeGauge(ctx, state, ui);

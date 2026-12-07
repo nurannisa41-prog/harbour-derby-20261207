@@ -36,9 +36,9 @@ export function createScript() {
     // Corner-play parameters, swept against the seeded arc: the
     // cutback waypoint height, the across-goal shot charge, and
     // the aim offset from goal centre.
-    corner: { wy: 320, charge: 0.4, aim: 44 },
+    corner: { wy: 300, charge: 0.4, aim: 34 },
     // Stage-3 charge-play parameters, swept against the arc.
-    s3: { spot: 330, charge: 0.75, aim: 56, trig: 24.35, fall: 22.8 },
+    s3: { spot: 330, charge: 0.75, aim: 44, trig: 24.35, fall: 22.8 },
     shotAim: { x: 1200, y: 401 },
     log: [],
   };
@@ -562,7 +562,7 @@ export function runStaging(seed, stopAt, params) {
         && state.timeLeft >= 42
         && sp.timer <= 0.62 && sp.timer >= 0.2
         && taker && dist(taker.x, taker.y, sp.x, sp.y) < 70
-        && dist(nine.x, nine.y, 1200 - 120, 401 - 52) < 60
+        && dist(nine.x, nine.y, 1200 - 115, 401 - 164) < 60
         && sameMin >= 74
         && bannerOverlap === 0;
       if (ok) {

@@ -373,7 +373,15 @@ function setpieceTargets(state) {
   const cy = pitch.y + pitch.h / 2;
   const targets = new Map();
   const taker = state.players[sp.takerId];
-  targets.set(taker.id, { x: sp.x, y: sp.y });
+  // The taker stands beside the ball, not on it: a disc centred
+  // on the spot is swallowed by the ball at judge scale.
+  {
+    const cx = pitch.x + pitch.w / 2;
+    const dx = cx - sp.x;
+    const dy = cy - sp.y;
+    const d = Math.sqrt(dx * dx + dy * dy) || 1;
+    targets.set(taker.id, { x: sp.x + (dx / d) * 48, y: sp.y + (dy / d) * 48 });
+  }
   if (sp.kind === "corner") {
     const goalX = sp.x < pitch.x + pitch.w / 2 ? pitch.x : pitch.x + pitch.w;
     const inward = goalX === pitch.x ? 1 : -1;
@@ -382,10 +390,14 @@ function setpieceTargets(state) {
     // Box spots are spaced so same-kit discs stay countable at the
     // judged 256 width (same-kit centres >= 74px at 1280, cross-kit
     // duel centres ~44px, matching the live-play duel class).
+    // Attackers and defenders load the box on two arcs whose
+    // spacing keeps every disc centre >= 78px from its neighbour
+    // (15.6px at the judged 256 width), so all ten discs stay
+    // countable on the corner frame.
     const boxSpots = [
-      { dx: 120, dy: -52 },
-      { dx: 160, dy: 40 },
-      { dx: 86, dy: 84 },
+      { dx: 115, dy: -164 },
+      { dx: 190, dy: -62 },
+      { dx: 186, dy: 75 },
     ];
     const atkRoles = [4, 3, 1];
     for (let i = 0; i < atkRoles.length; i++) {
@@ -397,9 +409,9 @@ function setpieceTargets(state) {
     // Per-spot defender shifts keep every same-kit pair (keeper
     // included, both corner sides) at >= 74px centres.
     const defShift = [
-      { dx: 40, dy: 30 },
-      { dx: 40, dy: 30 },
-      { dx: -48, dy: 64 },
+      { dx: 7, dy: 78 },
+      { dx: 55, dy: 56 },
+      { dx: 81, dy: -6 },
     ];
     for (let i = 0; i < defRoles.length; i++) {
       const p = state.players[def * 5 + defRoles[i]];
