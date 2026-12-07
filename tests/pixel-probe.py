@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Pixel probes on true 256x160 captures (fix-pass designer gates).
+
+Usage: python3 tests/pixel-probe.py <dir-with-cover/shape/goal/fulltime-256.png>
+Exits nonzero on any FAIL.
+"""
+import sys
+from PIL import Image
+
+AMBER = (232, 163, 61)
+TEAL = (42, 181, 160)
+GOLD = (255, 201, 77)
+DARK = (15, 27, 45)
+
+fails = []
+
+
+def check(name, ok, detail):
+    print(("PASS" if ok else "FAIL") + f" [PX] {name} — {detail}")
+    if not ok:
+        fails.append(name)
+
+
+def near(px, target, tol=60):
+    return all(abs(px[i] - target[i]) <= tol for i in range(3))
+
+
+def lum(px):
+    def ch(v):
+        s = v / 255
+        return s / 12.92 if s <= 0.03928 else ((s + 0.055) / 1.055) ** 2.4
+    return 0.2126 * ch(px[0]) + 0.7152 * ch(px[1]) + 0.0722 * ch(px[2])
+
+
+def components(mask, w, h):
+    seen = [[False] * w for _ in range(h)]
+    comps = []
+    for y in range(h):
+        for x in range(w):
+            if mask[y][x] and not seen[y][x]:
+                stack = [(x, y)]
+                seen[y][x] = True
+                pts = []
+                while stack:
+                    cx, cy = stack.pop()
+                    pts.append((cx, cy))
+                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                        nx, ny = cx + dx, cy + dy
+                        if 0 <= nx < w and 0 <= ny < h and mask[ny][nx] and not seen[ny][nx]:
+                            seen[ny][nx] = True
+                            stack.append((nx, ny))
+                comps.append(pts)
+    return comps
+
+
+def load(d, name):
+    return Image.open(f"{d}/{name}-256.png").convert("RGB")
+
+
+def main():
+    d = sys.argv[1] if len(sys.argv) > 1 else "/tmp/hdpx"
+    cover = load(d, "cover")
+    shape = load(d, "shape")
+    goal = load(d, "goal")
+    ft = load(d, "fulltime")
+    w, h = cover.size
+    assert (w, h) == (256, 160), f"expected 256x160 got {w}x{h}"
+
+    # Cover: 10 countable kit discs, >=2px separation. Tight kit-color
+    # boxes (gold ball rim excluded), one dilation, then fragments of
+    # one disc (stripe/head splits) merge by centre distance.
+    def is_amber(px):
+        return 200 <= px[0] <= 255 and 125 <= px[1] <= 195 and 25 <= px[2] <= 100
+
+    def is_teal(px):
+        return px[0] <= 95 and 118 <= px[1] <= 215 and 105 <= px[2] <= 195
+
+    raw = [[is_amber(cover.getpixel((x, y))) or is_teal(cover.getpixel((x, y)))
+            for x in range(w)] for y in range(h)]
+    mask = [[any(raw[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2)) for xx in range(max(0, x - 1), min(w, x + 2)))
+             for x in range(w)] for y in range(h)]
+    frags = [c for c in components(mask, w, h)
+             if len(c) >= 3
+             and 14 <= sum(p[0] for p in c) / len(c) <= 242
+             and 50 <= sum(p[1] for p in c) / len(c) <= 130]
+    parent = list(range(len(frags)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    cents = [(sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c)) for c in frags]
+    for i in range(len(frags)):
+        for j in range(i + 1, len(frags)):
+            if (cents[i][0] - cents[j][0]) ** 2 + (cents[i][1] - cents[j][1]) ** 2 <= 49:
+                parent[find(i)] = find(j)
+    groups = {}
+    for i, c in enumerate(frags):
+        groups.setdefault(find(i), []).extend(c)
+    comps = list(groups.values())
+    centers = [(sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c)) for c in comps]
+    raw_sets = []
+    for c in comps:
+        s = set(c)
+        raw_sets.append([p for p in s if raw[p[1]][p[0]]])
+    min_gap = 999
+    for i in range(len(raw_sets)):
+        for j in range(i + 1, len(raw_sets)):
+            dmin = min(abs(a[0] - b[0]) + abs(a[1] - b[1]) for a in raw_sets[i] for b in raw_sets[j])
+            min_gap = min(min_gap, dmin)
+    check("cover 5+5 countable discs at 256", len(comps) == 10, f"discs={len(comps)} centers={[(round(x), round(y)) for x, y in centers]}")
+    check("cover disc separation >=2px at 256", min_gap >= 2, f"minGap={min_gap}px")
+    kits = []
+    for c in comps:
+        amb = sum(1 for p in c if is_amber(cover.getpixel(p)))
+        tea = sum(1 for p in c if is_teal(cover.getpixel(p)))
+        kits.append("A" if amb >= tea else "T")
+    same_centre = min(((centers[i][0] - centers[j][0]) ** 2 + (centers[i][1] - centers[j][1]) ** 2) ** 0.5
+                      for i in range(len(centers)) for j in range(i + 1, len(centers)) if kits[i] == kits[j]) if len(centers) > 1 else 0
+    cross_centre = min(((centers[i][0] - centers[j][0]) ** 2 + (centers[i][1] - centers[j][1]) ** 2) ** 0.5
+                       for i in range(len(centers)) for j in range(i + 1, len(centers)) if kits[i] != kits[j]) if len(centers) > 1 else 0
+    check("cover same-kit centre separation >=14.8px at 256 (edge gap >=2px at 12.8px discs)",
+          same_centre >= 14.8, f"sameKitCentre={same_centre:.1f}px crossKitDuelCentre={cross_centre:.1f}px kits={''.join(kits)}")
+    # Disc diameter incl. outline: bounding box of kit-or-outline
+    # pixels within 8px of each disc centre.
+    diameters = []
+    for (ccx, ccy) in centers:
+        cyi = round(ccy)
+        cxi = round(ccx)
+        pts = []
+        for y in range(max(0, cyi - 8), min(h, cyi + 9)):
+            for x in range(max(0, cxi - 8), min(w, cxi + 9)):
+                px = cover.getpixel((x, y))
+                if is_amber(px) or is_teal(px) or lum(px) < 0.02:
+                    pts.append((x, y))
+        diameters.append(max(p[0] for p in pts) - min(p[0] for p in pts) + 1 if pts else 0)
+    diameters.sort()
+    median_d = diameters[len(diameters) // 2] if diameters else 0
+    check("cover disc diameter >=11.5px at 256 (outline-inclusive scan)", median_d >= 11.5,
+          f"medianD={median_d}px diameters={diameters}")
+
+    # Ball: white paneled component beside the cover carrier
+    # (breakaway ball at 256-coords ~(192,76)).
+    wmask = [[all(v > 235 for v in cover.getpixel((x, y))) for x in range(w)] for y in range(h)]
+    ball_comps = [c for c in components(wmask, w, h)
+                  if 170 <= sum(p[0] for p in c) / len(c) <= 215 and 58 <= sum(p[1] for p in c) / len(c) <= 96]
+    ball_w = max((max(p[0] for p in c) - min(p[0] for p in c) + 1 for c in ball_comps), default=0)
+    check("cover ball >=6px at 256", ball_w >= 6, f"ballW={ball_w}px comps={len(ball_comps)}")
+
+    # Floodlight depth: pitch-centre luma minus corner luma.
+    def region_lum(img, x0, x1, y0, y1):
+        vals = [lum(img.getpixel((x, y))) for y in range(y0, y1) for x in range(x0, x1)]
+        return sum(vals) / len(vals)
+    centre_l = region_lum(cover, 110, 146, 70, 90)
+    corner_l = min(region_lum(cover, 20, 40, 35, 50), region_lum(cover, 216, 236, 35, 50))
+    luma_range = (centre_l - corner_l) * 255
+    check("floodlight luma range >=14 (centre vs corners)", luma_range >= 14,
+          f"range={luma_range:.1f} centre={centre_l * 255:.1f} corner={corner_l * 255:.1f}")
+
+    # F1 vs F2 visual delta over the dynamic content (players, ball,
+    # HUD text/badges): the shared pitch/surround shell is identical
+    # by construction, so delta is measured on the union of saturated
+    # or bright content pixels, with the raw whole-frame delta also
+    # reported for transparency.
+    def dynamic(px):
+        mx = max(px)
+        mn = min(px)
+        sat = (mx - mn) / mx if mx else 0
+        pitch_green = px[1] > px[0] + 15 and px[1] > px[2] + 10 and px[0] < 90
+        return lum(px) > 0.55 or (sat > 0.4 and lum(px) > 0.08 and not pitch_green)
+    union = diff = raw_diff = 0
+    for y in range(h):
+        for x in range(w):
+            a = cover.getpixel((x, y))
+            b = shape.getpixel((x, y))
+            changed = max(abs(a[i] - b[i]) for i in range(3)) > 40
+            if changed:
+                raw_diff += 1
+            if dynamic(a) or dynamic(b):
+                union += 1
+                if changed:
+                    diff += 1
+    delta = diff / max(1, union)
+    check("F1<->F2 visual delta >=0.40 (dynamic content)", delta >= 0.40,
+          f"delta={delta:.3f} rawDelta={raw_diff / (w * h):.3f} union={union}px")
+
+    # Charge arc on F2: dark track + gold-orange filled sweep in the
+    # annulus around the shooter (carrier at 256-coords ~(82,99)).
+    import math
+    # Centreline sampling: walk the arc at three radii and classify
+    # each sample as filled (gold-orange) or track (dark), so nearby
+    # disc outlines/shadows cannot masquerade as gauge track.
+    ccx, ccy = 476.1, 496.7
+    aim = math.atan2(345 - 496.7, 80 - 476.1)
+    a0 = aim - 2.1
+    track_px = filled_px = 0
+    for step_i in range(90):
+        ang = a0 + 4.2 * step_i / 89
+        for rad in (50, 54, 58):
+            x = round((ccx + math.cos(ang) * rad) / 5)
+            y = round((ccy + math.sin(ang) * rad) / 4.5)
+            if 0 <= x < w and 0 <= y < h:
+                px = shape.getpixel((x, y))
+                if px[0] > 170 and px[1] > 85 and px[2] < 140:
+                    filled_px += 1
+                elif near(px, (11, 30, 38), 20) and px[1] < 45:
+                    track_px += 1
+    ratio = filled_px / max(1, filled_px + track_px)
+    check("charge arc dark_track>=18px filled>=12px ratio 0.55-0.85",
+          track_px >= 18 and filled_px >= 12 and 0.55 <= ratio <= 0.85,
+          f"track={track_px}px filled={filled_px}px ratio={ratio:.2f}")
+
+    # Stamina numerals read at 256: light ink height in the numeral box.
+    for label, img in (("F2 40%", shape), ("F3 39%", goal)):
+        rows = [y for y in range(18, 30) if sum(1 for x in range(104, 130) if lum(img.getpixel((x, y))) > 0.5) >= 1]
+        ink_px = sum(1 for y in range(18, 30) for x in range(104, 130) if lum(img.getpixel((x, y))) > 0.5)
+        ink_h = (max(rows) - min(rows) + 1) if rows else 0
+        check(f"stamina numeral ink >=4px at 256 ({label})", ink_h >= 4 and ink_px >= 5,
+              f"inkH={ink_h}px inkPx={ink_px} rows={rows}")
+
+    # Teal vs both pitch stripes (sample stripe bands inside the pitch).
+    teal_px = [cover.getpixel((x, y)) for y in range(h) for x in range(w) if near(cover.getpixel((x, y)), TEAL, 50)]
+    teal_avg = tuple(sum(p[i] for p in teal_px) / len(teal_px) for i in range(3))
+    import statistics
+    def band_median(x0, x1):
+        px = [cover.getpixel((x, y)) for y in range(95, 110) for x in range(x0, x1)]
+        return tuple(int(statistics.median(p[i] for p in px)) for i in range(3))
+    stripeA = band_median(18, 36)
+    stripeB = band_median(40, 58)
+    for label, sp in (("stripeA", stripeA), ("stripeB", stripeB)):
+        r = (max(lum(teal_avg), lum(sp)) + 0.05) / (min(lum(teal_avg), lum(sp)) + 0.05)
+        check(f"teal vs {label} >= 3.7:1 (pixel-sampled)", r >= 3.7, f"{r:.2f}:1 pitch={sp}")
+
+    # Outline thinnest point: scan row through a teal disc centre.
+    teal_discs = [c for c in comps
+                  if sum(1 for p in c if is_teal(cover.getpixel(p))) > sum(1 for p in c if is_amber(cover.getpixel(p)))]
+    if teal_discs:
+        c = teal_discs[0]
+        cy = round(sum(p[1] for p in c) / len(c))
+        cx = round(sum(p[0] for p in c) / len(c))
+        row = [cover.getpixel((x, cy)) for x in range(max(0, cx - 9), min(w, cx + 10))]
+        dark_runs = []
+        run = 0
+        for px in row:
+            if lum(px) < 0.06:
+                run += 1
+            elif run:
+                dark_runs.append(run)
+                run = 0
+        if run:
+            dark_runs.append(run)
+        thick = max(dark_runs) if dark_runs else 0
+        check("outline reads >=2px at 256 (dark run on disc row)", thick >= 2, f"darkRun={thick}px disc@({cx},{cy})")
+    else:
+        check("outline reads >=2px at 256", False, "no teal disc found")
+
+    # Goal: GK zone teal distinctness.
+    zone_teal = sum(1 for y in range(55, 116) for x in range(0, 61) if near(goal.getpixel((x, y)), TEAL, 70))
+    check("goal GK zone teal >= 60px", zone_teal >= 60, f"teal={zone_teal}px in x0-60,y55-115")
+    # FER keeper disc: densest teal blob inside the zone.
+    gmask = [[near(goal.getpixel((x, y)), TEAL, 70) for x in range(w)] for y in range(h)]
+    gcomps = [c for c in components(gmask, w, h) if len(c) >= 6 and min(p[0] for p in c) < 60 and 55 <= sum(p[1] for p in c) / len(c) <= 115]
+    if gcomps:
+        c = max(gcomps, key=len)
+        cx = round(sum(p[0] for p in c) / len(c))
+        cy = round(sum(p[1] for p in c) / len(c))
+        teal = amber = gold = 0
+        for y in range(cy - 3, cy + 4):
+            for x in range(cx - 3, cx + 4):
+                if (x - cx) ** 2 + (y - cy) ** 2 <= 9 and (x - 11) ** 2 + (y - 89) ** 2 >= 81:
+                    px = goal.getpixel((x, y))
+                    if near(px, TEAL, 70):
+                        teal += 1
+                    elif near(px, GOLD, 35):
+                        gold += 1
+                    elif near(px, AMBER, 45):
+                        amber += 1
+        frac = teal / max(1, teal + amber + gold)
+        check("goal GK disc >=80% single-kit (teal)", frac >= 0.8, f"disc@({cx},{cy}) teal={teal} amber={amber} gold={gold} frac={frac:.2f}")
+    else:
+        check("goal GK disc >=80% single-kit (teal)", False, "no teal disc in GK zone")
+
+    # Goal badge ink height: dark glyphs inside the gold badge band
+    # (badge relocated to the lower pitch band, 256-rows 120-139).
+    badge_rows = [y for y in range(118, 142) if any(near(goal.getpixel((x, y)), DARK, 60) for x in range(66, 190))]
+    ink = (max(badge_rows) - min(badge_rows) + 1) if badge_rows else 0
+    check("goal PLACED badge ink >= 10px at 256", ink >= 10, f"ink={ink}px")
+
+    # Orphan surge bar: the old amber scarf strip under the right
+    # crowd dots (256-box x138-156, y28-29) must hold zero amber px.
+    orphan = sum(1 for y in range(28, 30) for x in range(138, 157) if is_amber(goal.getpixel((x, y))))
+    check("goal orphan surge bar px == 0", orphan == 0, f"orphanAmberPx={orphan}")
+
+    # FT: badge ink + 3 ledger text rows.
+    ft_rows = [y for y in range(48, 70) if any(near(ft.getpixel((x, y)), DARK, 60) for x in range(60, 196))]
+    ft_ink = (max(ft_rows) - min(ft_rows) + 1) if ft_rows else 0
+    check("FT PLACED badge ink >= 10px at 256", ft_ink >= 10, f"ink={ft_ink}px")
+    ledger_bands = []
+    in_band = False
+    for y in range(80, 123):
+        light = sum(1 for x in range(40, 216) if lum(ft.getpixel((x, y))) > 0.5)
+        if light >= 12 and not in_band:
+            ledger_bands.append(y)
+            in_band = True
+        elif light < 12:
+            in_band = False
+    check("FT ledger = 3 text rows at 256", len(ledger_bands) == 3, f"rows={len(ledger_bands)} at y={ledger_bands}")
+
+    print(f"pixel checks failures={len(fails)}")
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()
