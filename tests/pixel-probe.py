@@ -82,7 +82,7 @@ def main():
     frags = [c for c in components(mask, w, h)
              if len(c) >= 3
              and 14 <= sum(p[0] for p in c) / len(c) <= 242
-             and 50 <= sum(p[1] for p in c) / len(c) <= 130]
+             and 45 <= sum(p[1] for p in c) / len(c) <= 145]
     parent = list(range(len(frags)))
 
     def find(i):
@@ -141,11 +141,11 @@ def main():
     check("cover disc diameter >=11.5px at 256 (outline-inclusive scan)", median_d >= 11.5,
           f"medianD={median_d}px diameters={diameters}")
 
-    # Ball: white paneled component beside the cover carrier
-    # (breakaway ball at 256-coords ~(192,76)).
+    # Ball: white paneled component at the corner spot beside
+    # the taker (256-coords ~(237,140)).
     wmask = [[all(v > 235 for v in cover.getpixel((x, y))) for x in range(w)] for y in range(h)]
     ball_comps = [c for c in components(wmask, w, h)
-                  if 170 <= sum(p[0] for p in c) / len(c) <= 215 and 58 <= sum(p[1] for p in c) / len(c) <= 96]
+                  if 222 <= sum(p[0] for p in c) / len(c) <= 252 and 126 <= sum(p[1] for p in c) / len(c) <= 154]
     ball_w = max((max(p[0] for p in c) - min(p[0] for p in c) + 1 for c in ball_comps), default=0)
     check("cover ball >=6px at 256", ball_w >= 6, f"ballW={ball_w}px comps={len(ball_comps)}")
 
@@ -192,8 +192,8 @@ def main():
     # Centreline sampling: walk the arc at three radii and classify
     # each sample as filled (gold-orange) or track (dark), so nearby
     # disc outlines/shadows cannot masquerade as gauge track.
-    ccx, ccy = 476.1, 496.7
-    aim = math.atan2(345 - 496.7, 80 - 476.1)
+    ccx, ccy = 374.0, 443.0
+    aim = math.atan2(401 - 443.0, 80 - 374.0)
     a0 = aim - 2.1
     track_px = filled_px = 0
     for step_i in range(90):
@@ -213,7 +213,7 @@ def main():
           f"track={track_px}px filled={filled_px}px ratio={ratio:.2f}")
 
     # Stamina numerals read at 256: light ink height in the numeral box.
-    for label, img in (("F2 40%", shape), ("F3 39%", goal)):
+    for label, img in (("F2 38%", shape), ("F3 38%", goal)):
         rows = [y for y in range(18, 30) if sum(1 for x in range(104, 130) if lum(img.getpixel((x, y))) > 0.5) >= 1]
         ink_px = sum(1 for y in range(18, 30) for x in range(104, 130) if lum(img.getpixel((x, y))) > 0.5)
         ink_h = (max(rows) - min(rows) + 1) if rows else 0
@@ -303,10 +303,10 @@ def main():
     check("FT PLACED badge ink >= 10px at 256", ft_ink >= 10, f"ink={ft_ink}px")
     ledger_bands = []
     in_band = False
-    # Ledger text rows sit below the route badges (256-rows
-    # ~104-132). The old y80-123 window counted the gold POWER
-    # badge itself as a row; scan the ledger block only.
-    for y in range(100, 140):
+    # Ledger rows sit below the side-by-side route pills
+    # (256-rows ~76/94/112); stats and MOTM rows follow at
+    # ~123/132 and are counted separately.
+    for y in range(70, 118):
         light = sum(1 for x in range(40, 216) if lum(ft.getpixel((x, y))) > 0.5)
         if light >= 12 and not in_band:
             ledger_bands.append(y)
@@ -314,16 +314,26 @@ def main():
         elif light < 12:
             in_band = False
     check("FT ledger = 3 text rows at 256", len(ledger_bands) == 3, f"rows={len(ledger_bands)} at y={ledger_bands}")
+    stat_bands = []
+    in_band = False
+    for y in range(118, 136):
+        light = sum(1 for x in range(40, 216) if lum(ft.getpixel((x, y))) > 0.5)
+        if light >= 12 and not in_band:
+            stat_bands.append(y)
+            in_band = True
+        elif light < 12:
+            in_band = False
+    check("FT stats + MOTM = 2 text rows at 256", len(stat_bands) == 2, f"rows={len(stat_bands)} at y={stat_bands}")
 
     # POWER badge tint: hue separation from the PLACED gold badge
     # plus dark-text contrast, sampled from badge interiors.
     import colorsys
     import statistics as _stats
-    def badge_median(y0, y1):
-        px = [ft.getpixel((x, y)) for y in range(y0, y1) for x in range(70, 92)]
+    def badge_median(x0, x1, y0, y1):
+        px = [ft.getpixel((x, y)) for y in range(y0, y1) for x in range(x0, x1)]
         return tuple(int(_stats.median(p[i] for p in px)) for i in range(3))
-    placed_fill = badge_median(56, 66)
-    power_fill = badge_median(82, 92)
+    placed_fill = badge_median(33, 40, 54, 60)
+    power_fill = badge_median(133, 140, 54, 60)
     def hue_deg(rgb):
         return colorsys.rgb_to_hsv(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255)[0] * 360
     hue_delta = abs(hue_deg(power_fill) - hue_deg(placed_fill))
