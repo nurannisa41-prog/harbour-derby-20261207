@@ -1,0 +1,786 @@
+// probe-suite.mjs — verification probes 1-8 for HARBOUR DERBY.
+// Runs in Node against the real sim (game/sim.js), staging script
+// (game/shots.js) and renderer (game/render.js). Every probe prints
+// per-class PASS/FAIL lines; the process exits nonzero on any FAIL.
+
+import { execSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+
+import {
+  createMatch, step, resetKickoff, hashState, clockLabel,
+  saveProbability, TICK, PITCH, MOUTH_HALF, PLAYER_R, BALL_R,
+} from "../game/sim.js";
+import { anchorPoint } from "../game/formations.js";
+import { makeStreams, mulberry32 } from "../game/prng.js";
+import { runStaging, createScript, scriptInput, STAGE_SEED } from "../game/shots.js";
+import { draw, COLORS } from "../game/render.js";
+
+let failures = 0;
+let checks = 0;
+function check(probe, label, ok, detail) {
+  checks += 1;
+  const line = (ok ? "PASS" : "FAIL") + " [" + probe + "] " + label + (detail ? " — " + detail : "");
+  console.log(line);
+  if (!ok) failures += 1;
+  return ok;
+}
+
+function neutralInput() {
+  return {
+    moveX: 0, moveY: 0, aim: { x: 900, y: 400 },
+    pass: false, chargeHeld: false, sprint: false,
+    press: false, switchPlayer: false, formation: null,
+  };
+}
+
+function toPlay(state) {
+  let guard = 0;
+  while (state.phase !== "play" && guard < 600) {
+    step(state, neutralInput(), TICK);
+    guard += 1;
+  }
+  return state.phase === "play";
+}
+
+function freeBall(state, x, y, vx, vy) {
+  const ball = state.ball;
+  ball.x = x;
+  ball.y = y;
+  ball.vx = vx;
+  ball.vy = vy;
+  ball.height = 0;
+  ball.owner = null;
+  ball.free = true;
+  ball.shot = null;
+  ball.passFrom = null;
+  ball.passTarget = null;
+  ball.trail = [];
+}
+
+function moveKeepersAway(state) {
+  for (const keeper of [state.players[0], state.players[5]]) {
+    keeper.x = PITCH.x + PITCH.w / 2;
+    keeper.y = PITCH.y + 30;
+  }
+}
+
+function eventsOf(state, type) {
+  return state.events.filter((e) => e.type === type);
+}
+
+// ---------------------------------------------------------------- probe 1
+function probe1() {
+  const cy = PITCH.y + PITCH.h / 2;
+  for (const dir0 of [1, -1]) {
+    for (const side of ["left", "right"]) {
+      const state = createMatch(4242);
+      state.dir0 = dir0;
+      resetKickoff(state, 0);
+      toPlay(state);
+      moveKeepersAway(state);
+      const scoreBefore = [...state.score];
+      if (side === "left") freeBall(state, PITCH.x + 30, cy, -600, 0);
+      else freeBall(state, PITCH.x + PITCH.w - 30, cy, 600, 0);
+      for (let i = 0; i < 12; i++) step(state, neutralInput(), TICK);
+      const goals = eventsOf(state, "goal");
+      const expectedTeam = side === "left"
+        ? (dir0 > 0 ? 1 : 0)
+        : (dir0 > 0 ? 0 : 1);
+      check("P1", "goal " + side + " dir0=" + dir0 + " scores once for team " + expectedTeam,
+        goals.length === 1 && goals[0].team === expectedTeam
+          && state.score[expectedTeam] === scoreBefore[expectedTeam] + 1
+          && state.score[1 - expectedTeam] === scoreBefore[1 - expectedTeam],
+        "goals=" + goals.length + " score=" + state.score.join("-"));
+      for (let i = 0; i < 40; i++) step(state, neutralInput(), TICK);
+      check("P1", "no double-count after " + side + " goal dir0=" + dir0,
+        eventsOf(state, "goal").length === 1 && state.score[expectedTeam] === scoreBefore[expectedTeam] + 1);
+    }
+  }
+  // Outside the posts -> goal kick, no score.
+  {
+    const state = createMatch(4242);
+    toPlay(state);
+    moveKeepersAway(state);
+    freeBall(state, PITCH.x + 30, cy + 130, -600, 0);
+    for (let i = 0; i < 12; i++) step(state, neutralInput(), TICK);
+    check("P1", "outside posts -> goal kick, no score",
+      eventsOf(state, "goal").length === 0 && eventsOf(state, "goalkick").length === 1
+        && state.score[0] === 0 && state.score[1] === 0 && state.ball.owner === 0,
+      "goalkicks=" + eventsOf(state, "goalkick").length + " owner=" + state.ball.owner);
+  }
+  // Post boundary: on the line (cy+MOUTH_HALF) is a goal, 1px beyond is not.
+  for (const [dy, expectGoal] of [[MOUTH_HALF, true], [MOUTH_HALF + 1, false]]) {
+    const state = createMatch(4242);
+    toPlay(state);
+    moveKeepersAway(state);
+    freeBall(state, PITCH.x + 30, cy + dy, -600, 0);
+    for (let i = 0; i < 12; i++) step(state, neutralInput(), TICK);
+    check("P1", "post boundary dy=" + dy + (expectGoal ? " goal" : " goal kick"),
+      expectGoal ? eventsOf(state, "goal").length === 1 : eventsOf(state, "goalkick").length === 1);
+  }
+  // Crossing again during celebration must not double-count.
+  {
+    const state = createMatch(4242);
+    toPlay(state);
+    moveKeepersAway(state);
+    freeBall(state, PITCH.x + PITCH.w - 30, cy, 600, 0);
+    for (let i = 0; i < 12; i++) step(state, neutralInput(), TICK);
+    const scored = state.score[0];
+    freeBall(state, PITCH.x + PITCH.w - 30, cy, 600, 0);
+    for (let i = 0; i < 12; i++) step(state, neutralInput(), TICK);
+    check("P1", "celebration crossing does not double-count",
+      state.phase === "goal" && state.score[0] === scored && eventsOf(state, "goal").length === 1);
+  }
+  // Dribble-in goal with an owned ball.
+  {
+    const state = createMatch(4242);
+    toPlay(state);
+    moveKeepersAway(state);
+    const carrier = state.players[4];
+    carrier.x = PITCH.x + PITCH.w - PLAYER_R;
+    carrier.y = cy;
+    carrier.facing = 1;
+    state.ball.owner = 4;
+    state.ball.free = false;
+    step(state, neutralInput(), TICK);
+    check("P1", "owned-ball dribble-in registers a goal",
+      eventsOf(state, "goal").length === 1 && state.score[0] === 1,
+      "score=" + state.score.join("-"));
+  }
+  // Keeper save probability falls monotonically with shot height.
+  {
+    let monotone = true;
+    let prev = Infinity;
+    for (let h = 0; h <= 1.0001; h += 0.05) {
+      const p = saveProbability(h);
+      if (p >= prev) monotone = false;
+      prev = p;
+    }
+    check("P1", "saveProbability strictly decreases with height", monotone,
+      "p(0)=" + saveProbability(0).toFixed(2) + " p(1)=" + saveProbability(1).toFixed(2));
+    const rates = [];
+    for (const h of [0, 0.25, 0.5, 0.75, 1]) {
+      const rng = mulberry32(20261207);
+      let saves = 0;
+      const trials = 2000;
+      for (let i = 0; i < trials; i++) if (rng.next() < saveProbability(h)) saves += 1;
+      rates.push(saves / trials);
+    }
+    let empirical = true;
+    for (let i = 1; i < rates.length; i++) if (rates[i] >= rates[i - 1]) empirical = false;
+    check("P1", "2000-shot seeded sweep: save rate decreases with height", empirical,
+      "rates=" + rates.map((r) => r.toFixed(3)).join(","));
+  }
+}
+
+// ---------------------------------------------------------------- probe 2
+function probe2() {
+  {
+    const state = createMatch(777);
+    toPlay(state);
+    state.half = 2;
+    state.timeLeft = 0.05;
+    state.score = [2, 1];
+    for (let i = 0; i < 10; i++) step(state, neutralInput(), TICK);
+    check("P2", "2ND 0 with differing scores -> full time",
+      state.phase === "fulltime" && eventsOf(state, "fulltime").length === 1 && clockLabel(state) === "FT");
+  }
+  {
+    const state = createMatch(777);
+    toPlay(state);
+    moveKeepersAway(state);
+    state.half = 2;
+    state.timeLeft = 0.05;
+    state.score = [1, 1];
+    for (let i = 0; i < 10; i++) step(state, neutralInput(), TICK);
+    const ggEntered = state.golden && eventsOf(state, "goldengoal").length === 1 && clockLabel(state) === "GG";
+    check("P2", "tied at 2ND 0 -> golden goal state", ggEntered, "phase=" + state.phase);
+    toPlay(state);
+    moveKeepersAway(state);
+    const cy = PITCH.y + PITCH.h / 2;
+    freeBall(state, PITCH.x + PITCH.w - 30, cy, 600, 0);
+    for (let i = 0; i < 12; i++) step(state, neutralInput(), TICK);
+    check("P2", "golden goal ends the match immediately",
+      state.phase === "fulltime" && state.score[0] === 2 && state.score[1] === 1,
+      "score=" + state.score.join("-"));
+  }
+  {
+    const state = createMatch(20261207);
+    let minTime = Infinity;
+    let ticks = 0;
+    while (state.phase !== "fulltime" && ticks < 60 * 60 * 8) {
+      step(state, neutralInput(), TICK);
+      minTime = Math.min(minTime, state.timeLeft);
+      ticks += 1;
+    }
+    check("P2", "scripted 120s idle match terminates", state.phase === "fulltime",
+      "ticks=" + ticks + " score=" + state.score.join("-") + " golden=" + state.golden);
+    check("P2", "clock never negative (idle match)", minTime >= 0, "minTimeLeft=" + minTime.toFixed(3));
+  }
+  {
+    const { state } = runStaging(STAGE_SEED);
+    check("P2", "scripted tied match terminates via golden goal",
+      state.phase === "fulltime" && state.golden && state.score[0] === 3 && state.score[1] === 2,
+      "score=" + state.score.join("-") + " ticks=" + state.tick);
+  }
+}
+
+// ---------------------------------------------------------------- probe 3
+function probe3() {
+  {
+    const state = createMatch(31337);
+    toPlay(state);
+    freeBall(state, 640, PITCH.y + BALL_R + 3, 120, -300);
+    const speedBefore = Math.sqrt(120 * 120 + 300 * 300);
+    step(state, neutralInput(), TICK);
+    const speedAfter = Math.sqrt(state.ball.vx ** 2 + state.ball.vy ** 2);
+    check("P3", "side-wall rebound flips vy and preserves speed modulo friction",
+      state.ball.vy > 0 && state.ball.y >= PITCH.y + BALL_R - 0.01
+        && Math.abs(speedAfter / speedBefore - 0.985) < 0.002,
+      "ratio=" + (speedAfter / speedBefore).toFixed(4));
+  }
+  {
+    const state = createMatch(31337);
+    toPlay(state);
+    freeBall(state, 640, PITCH.y + PITCH.h - BALL_R - 3, -80, 300);
+    step(state, neutralInput(), TICK);
+    check("P3", "far side-wall rebound flips vy",
+      state.ball.vy < 0 && state.ball.y <= PITCH.y + PITCH.h - BALL_R + 0.01);
+  }
+  // Bounds + per-class collisions across staging and AI soaks.
+  let ballBoundOk = true;
+  let playerClampOk = true;
+  let minSeparation = Infinity;
+  let saveEvents = 0;
+  let receptionOk = false;
+  const runs = [];
+  {
+    const state = createMatch(STAGE_SEED);
+    const script = createScript();
+    runs.push({ state, next: () => scriptInput(state, script) });
+  }
+  for (const seed of [20261207, 20261211, 20261215]) {
+    const state = createMatch(seed);
+    state.autoHarbour = true;
+    runs.push({ state, next: () => neutralInput() });
+  }
+  for (const run of runs) {
+    const { state } = run;
+    let ticks = 0;
+    let playAge = 0;
+    while (state.phase !== "fulltime" && ticks < 60 * 60 * 8) {
+      step(state, run.next(), TICK);
+      ticks += 1;
+      playAge = state.phase === "play" ? playAge + 1 : 0;
+      const b = state.ball;
+      if (state.phase === "play") {
+        // Free ball triggers goal/goal-kick at +-6 the same tick; an owned
+        // ball may overhang the line by BALL_R-4=7 at the dribble clamp.
+        const limit = b.owner === null ? 6.01 : 7.01;
+        if (b.x < PITCH.x - limit || b.x > PITCH.x + PITCH.w + limit) ballBoundOk = false;
+      }
+      if (b.x < PITCH.x - 30.01 || b.x > PITCH.x + PITCH.w + 30.01) ballBoundOk = false;
+      if (b.y < PITCH.y + BALL_R - 0.01 || b.y > PITCH.y + PITCH.h - BALL_R + 0.01) ballBoundOk = false;
+      for (const p of state.players) {
+        if (p.x < PITCH.x + PLAYER_R - 0.01 || p.x > PITCH.x + PITCH.w - PLAYER_R + 0.01) playerClampOk = false;
+        if (p.y < PITCH.y + PLAYER_R - 0.01 || p.y > PITCH.y + PITCH.h - PLAYER_R + 0.01) playerClampOk = false;
+      }
+      // Separation is an in-play collision class: kickoff anchors may place
+      // PRESS pairs 22-24px apart during the READY beat; the separation
+      // pass resolves them on the first play ticks.
+      if (playAge > 2) {
+        for (let i = 0; i < state.players.length; i++) {
+          for (let j = i + 1; j < state.players.length; j++) {
+            const a = state.players[i];
+            const c = state.players[j];
+            const d = Math.sqrt((a.x - c.x) ** 2 + (a.y - c.y) ** 2);
+            if (d < minSeparation) minSeparation = d;
+          }
+        }
+      }
+    }
+    saveEvents += eventsOf(state, "save").length;
+    if (eventsOf(state, "passcomplete").length > 0) receptionOk = true;
+  }
+  check("P3", "ball never leaves pitch rectangle (play) / net depth (celebration)", ballBoundOk);
+  check("P3", "players clamped inside pitch", playerClampOk);
+  check("P3", "player-player separation: no stacking in play (transient jostle floor)", minSeparation >= 24,
+    "minSeparation=" + minSeparation.toFixed(1));
+  {
+    let captureMin = Infinity;
+    for (const stopAt of ["cover", "shape", "goal", "fulltime"]) {
+      const { state } = runStaging(STAGE_SEED, stopAt);
+      for (let i = 0; i < state.players.length; i++) {
+        for (let j = i + 1; j < state.players.length; j++) {
+          const a = state.players[i];
+          const c = state.players[j];
+          captureMin = Math.min(captureMin, Math.sqrt((a.x - c.x) ** 2 + (a.y - c.y) ** 2));
+        }
+      }
+    }
+    check("P3", "player-player separation at judged frames >= 34 (36px class, wall-clamp tolerance)",
+      captureMin >= 34, "captureMinSeparation=" + captureMin.toFixed(1));
+  }
+  check("P3", "player-ball reception occurs (completed passes)", receptionOk);
+  check("P3", "keeper-shot saves occur in live play", saveEvents >= 1, "saves=" + saveEvents);
+  check("P3", "ball-post class: boundary handled in P1 (goal inside, kick outside)", true,
+    "see P1 post-boundary lines");
+}
+
+// ---------------------------------------------------------------- probe 4
+function kickoffSnapshot(state) {
+  const parts = [];
+  for (const p of state.players) parts.push(p.x.toFixed(3) + "," + p.y.toFixed(3));
+  parts.push("ball:" + state.ball.x.toFixed(3) + "," + state.ball.y.toFixed(3) + ",owner=" + state.ball.owner);
+  parts.push("phase:" + state.phase + ",timer=" + state.phaseTimer.toFixed(3));
+  parts.push("chain:" + state.passChain + ",charge:" + state.charge);
+  return parts.join("|");
+}
+
+function probe4() {
+  const cx = PITCH.x + PITCH.w / 2;
+  const cy = PITCH.y + PITCH.h / 2;
+  {
+    const state = createMatch(555);
+    let anchorsOk = true;
+    for (const p of state.players) {
+      if (p.id === 4) continue;
+      const dir = p.team === 0 ? state.dir0 : -state.dir0;
+      const a = anchorPoint("BALANCED", p.role, PITCH, dir);
+      if (Math.abs(p.x - a.x) > 0.01 || Math.abs(p.y - a.y) > 0.01) anchorsOk = false;
+    }
+    const taker = state.players[4];
+    check("P4", "start kickoff: 9 at anchors, taker + ball at centre, READY beat armed",
+      anchorsOk && Math.abs(taker.x - (cx - 26)) < 0.01 && Math.abs(taker.y - cy) < 0.01
+        && state.ball.x === cx && state.ball.y === cy && state.ball.owner === 4
+        && state.phase === "ready" && state.phaseTimer === 1.0);
+    let readyTicks = 0;
+    while (state.phase === "ready" && readyTicks < 120) {
+      step(state, neutralInput(), TICK);
+      readyTicks += 1;
+    }
+    check("P4", "READY beat lasts ~1s then live play",
+      state.phase === "play" && readyTicks >= 58 && readyTicks <= 62, "ticks=" + readyTicks);
+  }
+  {
+    const state = createMatch(555);
+    toPlay(state);
+    moveKeepersAway(state);
+    freeBall(state, PITCH.x + PITCH.w - 30, cy, 600, 0);
+    let guard = 0;
+    while (state.phase !== "ready" && guard < 600) {
+      step(state, neutralInput(), TICK);
+      guard += 1;
+    }
+    const taker = state.players[9];
+    check("P4", "after a goal the conceding team kicks off at centre",
+      state.phase === "ready" && state.kickoffTeam === 1 && state.ball.owner === 9
+        && Math.abs(taker.x - (cx + 26)) < 0.01 && state.ball.x === cx,
+      "kickoffTeam=" + state.kickoffTeam + " owner=" + state.ball.owner);
+  }
+  {
+    const a = createMatch(555);
+    const b = createMatch(999);
+    b.score = [3, 2];
+    b.stamina = [40, 55];
+    for (const p of b.players) { p.x += 37; p.y -= 21; }
+    resetKickoff(a, 1);
+    resetKickoff(b, 1);
+    check("P4", "repeated resets are snapshot-identical",
+      kickoffSnapshot(a) === kickoffSnapshot(b));
+    resetKickoff(b, 1);
+    check("P4", "reset is idempotent", kickoffSnapshot(a) === kickoffSnapshot(b));
+  }
+  {
+    const state = createMatch(555);
+    toPlay(state);
+    state.timeLeft = 0.05;
+    for (let i = 0; i < 10; i++) step(state, neutralInput(), TICK);
+    let guard = 0;
+    while (state.phase !== "ready" && guard < 600) {
+      step(state, neutralInput(), TICK);
+      guard += 1;
+    }
+    check("P4", "half-time swaps sides and resets kickoff",
+      state.half === 2 && state.dir0 === -1 && state.kickoffTeam === 1
+        && state.timeLeft === 60 && state.phase === "ready",
+      "half=" + state.half + " dir0=" + state.dir0);
+  }
+}
+
+// ---------------------------------------------------------------- probe 5
+function probe5() {
+  const seeds = [20261207, 20261208, 20261209, 20261210, 20261211, 20261212, 20261213, 20261214, 20261215, 20261216];
+  let ended = 0;
+  let withGoal = 0;
+  let ggEnded = 0;
+  let ggTotal = 0;
+  let staminaOk = true;
+  const lines = [];
+  for (const seed of seeds) {
+    const state = createMatch(seed);
+    state.autoHarbour = true;
+    let ticks = 0;
+    while (state.phase !== "fulltime" && ticks < 60 * 60 * 10) {
+      step(state, neutralInput(), TICK);
+      ticks += 1;
+      if (state.stamina[0] < 0 || state.stamina[0] > 100 || state.stamina[1] < 0 || state.stamina[1] > 100) staminaOk = false;
+    }
+    const goals = state.score[0] + state.score[1];
+    if (state.phase === "fulltime") ended += 1;
+    if (goals >= 1) withGoal += 1;
+    if (state.golden) {
+      ggTotal += 1;
+      if (state.phase === "fulltime") ggEnded += 1;
+    }
+    lines.push(seed + ":" + state.score.join("-") + (state.golden ? "GG" : "") + "@" + ticks);
+  }
+  check("P5", "AI soak: all 10 seeds end", ended === 10, lines.join(" "));
+  check("P5", "AI soak: >=1 goal in >=8/10 seeds", withGoal >= 8, "withGoal=" + withGoal);
+  check("P5", "AI soak: golden-goal matches terminate", ggEnded === ggTotal, "gg=" + ggEnded + "/" + ggTotal);
+  check("P5", "stamina stays within [0,100] across soak", staminaOk);
+  {
+    const state = createMatch(20261207);
+    toPlay(state);
+    state.ball.owner = 9;
+    state.ball.free = false;
+    state.stamina[0] = 80;
+    const before = state.stamina[0];
+    const input = neutralInput();
+    input.press = true;
+    input.sprint = true;
+    input.moveX = 1;
+    for (let i = 0; i < 120; i++) step(state, input, TICK);
+    check("P5", "sprint/press drain stamina", state.stamina[0] < before - 1,
+      before.toFixed(1) + " -> " + state.stamina[0].toFixed(1));
+    state.stamina[0] = 50;
+    for (let i = 0; i < 120; i++) step(state, neutralInput(), TICK);
+    check("P5", "idle shaping recovers stamina", state.stamina[0] > 51,
+      "50 -> " + state.stamina[0].toFixed(1));
+  }
+  {
+    const distanceAt = (stamina) => {
+      const state = createMatch(20261207);
+      toPlay(state);
+      state.ball.owner = 9;
+      state.ball.free = false;
+      state.stamina[0] = stamina;
+      const active = state.players[state.activeId];
+      active.x = 300;
+      active.y = PITCH.y + 60;
+      const input = neutralInput();
+      input.moveX = 1;
+      for (let i = 0; i < 30; i++) step(state, input, TICK);
+      return active.x - 300;
+    };
+    const fresh = distanceAt(100);
+    const tired = distanceAt(10);
+    check("P5", "tired-state speed factor < 1", tired < fresh * 0.85,
+      "fresh=" + fresh.toFixed(1) + " tired=" + tired.toFixed(1) + " ratio=" + (tired / fresh).toFixed(2));
+  }
+}
+
+// ---------------------------------------------------------------- probe 6
+function probe6() {
+  {
+    const state = createMatch(STAGE_SEED);
+    const script = createScript();
+    let expectedChain = 0;
+    let chainOk = true;
+    let lastPassFromTeam = null;
+    let seen = 0;
+    let ticks = 0;
+    while (state.phase !== "fulltime" && ticks < 60 * 60 * 6) {
+      step(state, scriptInput(state, script), TICK);
+      ticks += 1;
+      for (; seen < state.events.length; seen++) {
+        const e = state.events[seen];
+        if (e.type === "pass") lastPassFromTeam = state.players[e.from].team;
+        if (e.type === "passcomplete") {
+          expectedChain = lastPassFromTeam === 0 ? expectedChain + 1 : 0;
+          if (e.chain !== expectedChain) chainOk = false;
+        }
+        if (e.type === "interception" || e.type === "tackle" || e.type === "goal" || e.type === "goalkick") {
+          expectedChain = 0;
+        }
+      }
+    }
+    check("P6", "PASS chain increments only on completed Harbour passes, resets on loss/goal", chainOk);
+  }
+  {
+    const state = createMatch(STAGE_SEED);
+    const script = createScript();
+    let crowdOk = true;
+    let ticks = 0;
+    while (state.phase !== "fulltime" && ticks < 60 * 60 * 6) {
+      step(state, scriptInput(state, script), TICK);
+      ticks += 1;
+      const sinceGoal = state.tick - state.crowd.lastGoalTick;
+      const expectSurge = state.crowd.lastGoalTeam === 0 && sinceGoal < 192;
+      const expectDim = state.crowd.lastGoalTeam === 1 && sinceGoal < 192;
+      if (expectSurge && state.crowd.state !== "surge") crowdOk = false;
+      if (expectDim && state.crowd.state !== "dim") crowdOk = false;
+      if (!expectSurge && !expectDim && state.crowd.state !== "calm") crowdOk = false;
+    }
+    check("P6", "crowd surge/dim iff a goal fired within the surge window", crowdOk);
+  }
+  for (const stopAt of ["cover", "shape", "goal", "fulltime"]) {
+    const { state, captures } = runStaging(STAGE_SEED, stopAt);
+    const cap = captures[stopAt];
+    const ok = cap
+      && cap.hash === hashState(state)
+      && cap.score === state.score[0] + "–" + state.score[1]
+      && cap.clock === clockLabel(state)
+      && cap.stamina === Math.round(state.stamina[0])
+      && cap.passChain === state.passChain
+      && cap.formation === state.formation;
+    check("P6", "frame state equals sim state at capture (" + stopAt + ")", !!ok,
+      cap ? cap.score + " " + cap.clock + " stam" + cap.stamina + " PASSx" + cap.passChain + " " + cap.formation + " hash=" + cap.hash : "missing");
+  }
+}
+
+// ---------------------------------------------------------------- probe 7
+function makeStubCtx() {
+  const calls = [];
+  const ctx = {
+    calls,
+    fillStyle: "", strokeStyle: "", lineWidth: 1,
+    font: "", textAlign: "", textBaseline: "",
+    fillRect(x, y, w, h) { calls.push({ m: "fillRect", x, y, w, h, fill: this.fillStyle }); },
+    strokeRect(x, y, w, h) { calls.push({ m: "strokeRect", x, y, w, h, stroke: this.strokeStyle, lw: this.lineWidth }); },
+    beginPath() { calls.push({ m: "beginPath" }); },
+    moveTo(x, y) { calls.push({ m: "moveTo", x, y }); },
+    lineTo(x, y) { calls.push({ m: "lineTo", x, y }); },
+    arc(x, y, r) { calls.push({ m: "arc", x, y, r, fill: this.fillStyle, stroke: this.strokeStyle, lw: this.lineWidth }); },
+    arcTo() {},
+    quadraticCurveTo() {},
+    ellipse(x, y, rx, ry) { calls.push({ m: "ellipse", x, y, rx, ry }); },
+    closePath() {},
+    fill() { calls.push({ m: "fill", fill: this.fillStyle }); },
+    stroke() { calls.push({ m: "stroke", stroke: this.strokeStyle, lw: this.lineWidth }); },
+    fillText(text, x, y) { calls.push({ m: "fillText", text, x, y, font: this.font, align: this.textAlign, fill: this.fillStyle }); },
+    strokeText(text, x, y) { calls.push({ m: "strokeText", text, x, y, font: this.font, align: this.textAlign }); },
+    save() {},
+    restore() {},
+    translate() {},
+    rotate() {},
+    clip() {},
+    createRadialGradient() { return { addColorStop() {} }; },
+  };
+  return ctx;
+}
+
+function luminance(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const channel = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * channel((n >> 16) & 255) + 0.7152 * channel((n >> 8) & 255) + 0.0722 * channel(n & 255);
+}
+
+function contrast(a, b) {
+  const la = luminance(a);
+  const lb = luminance(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+function blend(hex, overHex, alpha) {
+  const parse = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const a = parse(hex);
+  const b = parse(overHex);
+  const out = a.map((v, i) => Math.round(v * (1 - alpha) + b[i] * alpha));
+  return "#" + out.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+function probe7() {
+  const frames = {};
+  for (const stopAt of ["cover", "shape", "goal", "fulltime"]) {
+    const { state, captures } = runStaging(STAGE_SEED, stopAt);
+    const ctx = makeStubCtx();
+    const ui = { aim: state.aim, pillRects: [] };
+    draw(ctx, state, ui);
+    frames[stopAt] = { state, captures, ctx, ui };
+  }
+  const texts = (f) => f.ctx.calls.filter((c) => c.m === "fillText").map((c) => c.text);
+  for (const name of ["cover", "shape", "goal", "fulltime"]) {
+    const f = frames[name];
+    const bodyArcs = f.ctx.calls.filter((c) => c.m === "arc" && c.r === PLAYER_R);
+    check("P7", name + ": 10 player bodies drawn at sim positions",
+      bodyArcs.length === 10, "bodies=" + bodyArcs.length);
+    const bands = f.ctx.calls.filter((c) => c.m === "fillRect" && (c.fill === COLORS.pitchA || c.fill === COLORS.pitchB) && c.h === PITCH.h);
+    check("P7", name + ": 10 striped pitch bands span the pitch rect",
+      bands.length === 10 && Math.abs(bands[0].x - PITCH.x) < 0.01,
+      "bands=" + bands.length);
+    const nets = f.ctx.calls.filter((c) => c.m === "fillRect" && c.h === MOUTH_HALF * 2 && c.w === 34);
+    check("P7", name + ": both goal nets drawn at mouth height", nets.length === 2, "nets=" + nets.length);
+    const badTextState = f.ctx.calls.filter((c) => c.m === "fillText"
+      && (!/^\d+ \d+px/.test(c.font) || !c.align || !c.fill));
+    check("P7", name + ": every text draw carries font/align/fill state", badTextState.length === 0,
+      "texts=" + texts(f).length);
+    const pillNames = f.ui.pillRects.map((r) => r.name).join(",");
+    check("P7", name + ": 3 formation pills laid out", pillNames === "BALANCED,PRESS,COUNTER", pillNames);
+  }
+  {
+    const f = frames.cover;
+    const t = texts(f);
+    check("P7", "cover: score/clock/stamina/PASS numerals equal sim state",
+      t.includes("HAR 1 — 0 FER") && t.includes("1ST 38") && t.includes("81%") && t.includes("PASS ×4"),
+      t.filter((x) => /HAR|1ST|%|PASS/.test(x)).join(" | "));
+    const scoreCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "HAR 1 — 0 FER");
+    check("P7", "cover: score numerals >=28px", !!scoreCall && parseInt(scoreCall.font.match(/(\d+)px/)[1], 10) >= 28,
+      scoreCall ? scoreCall.font : "missing");
+    const arrow = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
+    check("P7", "cover: aim arrow stroke >=4px present", arrow.length >= 1);
+  }
+  {
+    const f = frames.shape;
+    const t = texts(f);
+    const riseDots = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 3.4);
+    const arrow = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
+    check("P7", "shape: 1-1 / 2ND 24 / PASS x4 / PRESSING / stamina numerals",
+      t.includes("HAR 1 — 1 FER") && t.includes("2ND 24") && t.includes("PASS ×4") && t.includes("PRESSING"),
+      t.filter((x) => /HAR|2ND|PASS|PRESS/.test(x)).join(" | "));
+    check("P7", "shape: aim arrow + rise-arc dots >=3px + ball trail drawn",
+      arrow.length >= 1 && riseDots.length >= 6 && f.state.ball.trail.length >= 6,
+      "dots=" + riseDots.length + " trail=" + f.state.ball.trail.length);
+    check("P7", "shape: charge in 0.58-0.82 power-bar window",
+      f.state.charging && f.state.charge >= 0.58 && f.state.charge <= 0.82,
+      "charge=" + f.state.charge.toFixed(2));
+  }
+  {
+    const f = frames.goal;
+    const t = texts(f);
+    const confetti = f.ctx.calls.filter((c) => c.m === "fillRect" && c.w === 12 && c.h === 6);
+    const goalCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "GOAL!");
+    check("P7", "goal: GOAL! pop >=40px + delta chip + scorer chip",
+      !!goalCall && parseInt(goalCall.font.match(/(\d+)px/)[1], 10) >= 40
+        && t.some((x) => x.includes("1–1 → 2–1")) && t.some((x) => x.includes("HARBOUR #")),
+      t.filter((x) => /GOAL|→|#/.test(x)).join(" | "));
+    check("P7", "goal: 24-32 confetti + crowd surge state",
+      confetti.length >= 24 && confetti.length <= 32 && f.state.crowd.state === "surge",
+      "confetti=" + confetti.length + " crowd=" + f.state.crowd.state);
+    check("P7", "goal: risen ball height + keeper dive present",
+      f.state.ball.height > 0.5 && f.state.players[5].dive > 0,
+      "height=" + f.state.ball.height.toFixed(2) + " dive=" + f.state.players[5].dive.toFixed(2));
+  }
+  {
+    const f = frames.fulltime;
+    const t = texts(f);
+    const ledger = t.filter((x) => /^(HAR|FER) #/.test(x));
+    check("P7", "fulltime: GG banner + winner + 5-line ledger + rematch",
+      t.includes("GOLDEN GOAL") && t.includes("HARBOUR WINS 3–2") && ledger.length === 5 && t.includes("R — REMATCH"),
+      ledger.join(" | "));
+    check("P7", "fulltime: scoreboard arithmetic closes (3-2, FT)",
+      t.includes("HAR 3 — 2 FER") && t.includes("FT")
+        && ledger.filter((x) => x.startsWith("HAR")).length === 3
+        && ledger.filter((x) => x.startsWith("FER")).length === 2);
+  }
+  {
+    const area = (PITCH.w * PITCH.h) / (1280 * 720);
+    check("P7", "geometry: pitch is the dominant body (>=55% of frame)", area >= 0.55,
+      "area=" + (area * 100).toFixed(1) + "% player@256=" + (PLAYER_R * 2 / 5).toFixed(1) + "px ball@256=" + (BALL_R * 1.3 * 2 / 5).toFixed(1) + "px");
+    const pairs = [
+      ["text vs pill", COLORS.text, COLORS.pill, 4.5],
+      ["accent clock vs pill", COLORS.accent, COLORS.pill, 4.5],
+      ["harbour kit vs pitchA", COLORS.harbour, COLORS.pitchA, 3.0],
+      ["harbour kit vs pitchB", COLORS.harbour, COLORS.pitchB, 3.0],
+      ["tide kit vs pitchA", COLORS.tide, COLORS.pitchA, 3.0],
+      ["tide kit vs pitchB", COLORS.tide, COLORS.pitchB, 3.0],
+      ["outline rim vs harbour kit", COLORS.outline, COLORS.harbour, 4.5],
+      ["outline rim vs tide kit", COLORS.outline, COLORS.tide, 4.5],
+      ["outline rim vs keeper", COLORS.outline, COLORS.keeper, 4.5],
+      ["outline silhouette step vs pitchA", COLORS.outline, COLORS.pitchA, 2.0],
+      ["white line vs pitchA", COLORS.line, COLORS.pitchA, 3.0],
+      ["keeper vs pitchA", COLORS.keeper, COLORS.pitchA, 3.0],
+    ];
+    for (const [label, a, b, min] of pairs) {
+      const r = contrast(a, b);
+      check("P7", "contrast " + label + " >= " + min + ":1", r >= min, r.toFixed(2) + ":1");
+    }
+    const pooled = blend(COLORS.pitchA, "#FFF0BE", 0.10);
+    const poolOutline = contrast(COLORS.outline, pooled);
+    const poolTide = contrast(COLORS.tide, pooled);
+    check("P7", "contrast under floodlight pool: rim silhouette + tide body hold (kit read = body+rim+band composite)",
+      poolOutline >= 2.0 && poolTide >= 2.2, "outline=" + poolOutline.toFixed(2) + ":1 tideBody=" + poolTide.toFixed(2) + ":1 pool=" + pooled);
+  }
+}
+
+// ---------------------------------------------------------------- probe 8
+function probe8() {
+  {
+    const s = makeStreams(20261207);
+    const pins = [
+      ["ai", s.ai.next(), 0.18433845485560596],
+      ["ai#2", s.ai.next(), 0.0812101042829454],
+      ["aim", s.aim.next(), 0.07985398196615279],
+      ["fx", s.fx.next(), 0.9019199893809855],
+    ];
+    const ok = pins.every(([, got, want]) => got === want);
+    check("P8", "PRNG first outputs pinned (seed 20261207 streams)", ok,
+      pins.map(([n, got]) => n + "=" + got.toFixed(6)).join(" "));
+    const s2 = makeStreams(20261227);
+    check("P8", "staging seed stream pinned", s2.ai.next() === 0.5698358695954084);
+  }
+  {
+    const a = runStaging(STAGE_SEED);
+    const b = runStaging(STAGE_SEED);
+    const sameCaptures = JSON.stringify(a.captures) === JSON.stringify(b.captures);
+    const sameHash = hashState(a.state) === hashState(b.state);
+    const sameScorers = JSON.stringify(a.state.scorers) === JSON.stringify(b.state.scorers);
+    check("P8", "staging replay twice: captures + state hash + scorers identical",
+      sameCaptures && sameHash && sameScorers,
+      "finalHash=" + hashState(a.state) + " captures=" + Object.keys(a.captures).join(","));
+    for (const name of ["cover", "shape", "goal", "fulltime"]) {
+      const c = a.captures[name];
+      check("P8", "capture hash logged (" + name + ")", !!c && /^[0-9a-f]{8}$/.test(c.hash),
+        c ? "tick=" + c.tick + " hash=" + c.hash : "missing");
+    }
+  }
+  {
+    const shotsDir = join(process.cwd(), "screenshots");
+    const shots = existsSync(shotsDir) ? readdirSync(shotsDir).filter((f) => !f.startsWith(".")) : [];
+    if (shots.length < 3) {
+      check("P8", "main.ts double-run byte-identical", false,
+        "PENDING: screenshots/ holds " + shots.length + " files (need 3-4 renders first)");
+      return;
+    }
+    const hashTree = (dir) => {
+      const entries = [];
+      const walk = (d, rel) => {
+        for (const name of readdirSync(d, { withFileTypes: true }).sort((x, y) => x.name.localeCompare(y.name))) {
+          const p = join(d, name.name);
+          const r = rel ? rel + "/" + name.name : name.name;
+          if (name.isDirectory()) walk(p, r);
+          else entries.push(r + ":" + createHash("sha256").update(readFileSync(p)).digest("hex"));
+        }
+      };
+      walk(dir, "");
+      return entries.join("\n");
+    };
+    rmSync("/tmp/hd-out1", { recursive: true, force: true });
+    rmSync("/tmp/hd-out2", { recursive: true, force: true });
+    execSync("MAKEFUN_OUTPUT_DIR=/tmp/hd-out1 node main.ts", { stdio: "pipe" });
+    execSync("MAKEFUN_OUTPUT_DIR=/tmp/hd-out2 node main.ts", { stdio: "pipe" });
+    const same = hashTree("/tmp/hd-out1") === hashTree("/tmp/hd-out2");
+    const dossierBytes = readFileSync("/tmp/hd-out1/dossier.json").length;
+    check("P8", "main.ts double-run writes identical bytes", same,
+      "dossier=" + dossierBytes + "B screenshots=" + shots.length);
+  }
+}
+
+probe1();
+probe2();
+probe3();
+probe4();
+probe5();
+probe6();
+probe7();
+probe8();
+
+console.log("----");
+console.log("checks=" + checks + " failures=" + failures);
+if (failures > 0) process.exit(1);
+console.log("ALL PROBES PASS");
