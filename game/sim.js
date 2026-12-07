@@ -78,7 +78,7 @@ export function createMatch(seed) {
     ball: {
       x: 0, y: 0, vx: 0, vy: 0, height: 0,
       owner: null, free: true, trail: [],
-      lastTouchTeam: 0, passFrom: null, passTarget: null,
+      lastTouchTeam: 0, passFrom: null, passTarget: null, parryTicks: 0,
       shot: null,
     },
     activeId: 4,
@@ -208,7 +208,10 @@ function doPass(state, from, target) {
   const tx = target.x + target.vx * lead;
   const ty = target.y + target.vy * lead;
   const d = dist(ball.x, ball.y, tx, ty);
-  const speed = 540;
+  // Pass weight scales with distance: a short pass arrives at
+  // control speed instead of skidding through the receiver on a
+  // wet pitch.
+  const speed = Math.max(300, Math.min(540, 280 + d * 1.1));
   ball.vx = ((tx - ball.x) / Math.max(d, 1)) * speed;
   ball.vy = ((ty - ball.y) / Math.max(d, 1)) * speed;
   ball.height = 0;
@@ -342,6 +345,18 @@ function startSetpiece(state, kind, team, spotX, spotY) {
     y: spotY,
     startTick: state.tick,
   };
+  // The dead-ball beat lasts until every player can reach his
+  // restart spot (plus a settle margin), so the delivery never
+  // fires with the box half-formed.
+  {
+    const targets = setpieceTargets(state);
+    let longest = 0;
+    for (const p of state.players) {
+      const t = targets.get(p.id);
+      if (t) longest = Math.max(longest, dist(p.x, p.y, t.x, t.y) / 215);
+    }
+    state.setpiece.timer = Math.max(1.15, Math.min(4.5, longest + 0.9));
+  }
   state.phase = "setpiece";
   if (kind === "corner") state.stats.corners[team] += 1;
   if (kind === "throw") state.stats.throws[team] += 1;
@@ -379,11 +394,18 @@ function setpieceTargets(state) {
       targets.set(p.id, { x: goalX + inward * boxSpots[i].dx, y: cy + boxSpots[i].dy });
     }
     const defRoles = [1, 2, 3];
+    // Per-spot defender shifts keep every same-kit pair (keeper
+    // included, both corner sides) at >= 74px centres.
+    const defShift = [
+      { dx: 40, dy: 30 },
+      { dx: 40, dy: 30 },
+      { dx: -48, dy: 64 },
+    ];
     for (let i = 0; i < defRoles.length; i++) {
       const p = state.players[def * 5 + defRoles[i]];
       targets.set(p.id, {
-        x: goalX + inward * (boxSpots[i].dx - 40),
-        y: cy + boxSpots[i].dy + 18,
+        x: goalX + inward * (boxSpots[i].dx - defShift[i].dx),
+        y: cy + boxSpots[i].dy + defShift[i].dy,
       });
     }
     const edge = state.players[atk * 5 + 2];
@@ -564,7 +586,10 @@ function stepBall(state, dt) {
     const d = dist(ball.x, ball.y, keeper.x, keeper.y);
     const reach = 30 + ball.height * 26;
     const travelled = dist(ball.x, ball.y, ball.shot.ox, ball.shot.oy);
-    if (d < reach + 46 && travelled > 46 && state.phase === "play") {
+    if (d < reach + 46 && travelled > 46 && state.phase === "play" && keeper.dive <= 0) {
+      // The dive commits to the ball line at trigger: a keeper
+      // cannot re-aim mid-dive, so a shot that keeps travelling
+      // across him beats the glove at full stretch.
       keeper.dive = 0.7;
       keeper.diveDir = ball.y < keeper.y ? -1 : 1;
       keeper.diveToX = keeper.x + (keeper.x < state.pitch.x + state.pitch.w / 2 ? -8 : 8);
@@ -578,15 +603,24 @@ function stepBall(state, dt) {
         ball.lastTouchTeam = defendingTeam;
         if (stretch) {
           // A full-stretch save palms the ball behind the goal
-          // line: the attacking team earns a corner.
+          // line and wide of the post: the attacking team earns a
+          // corner. The palm aims past the nearer post so the
+          // deflection can never cross inside the mouth.
           const behind = keeper.x < state.pitch.x + state.pitch.w / 2 ? -1 : 1;
+          const lineX = behind < 0 ? state.pitch.x : state.pitch.x + state.pitch.w;
+          const wideY = cy + (ball.y < cy ? -(MOUTH_HALF + 46) : MOUTH_HALF + 46);
+          const tLine = Math.max(Math.abs(lineX - ball.x) / 300, 0.05);
           ball.vx = behind * 300;
-          ball.vy = (ball.y < keeper.y ? -1 : 1) * 150;
+          ball.vy = (wideY - ball.y) / tLine;
         } else {
           ball.vx = -ball.vx * 0.35;
           ball.vy = (ball.y < keeper.y ? -1 : 1) * 240;
         }
         ball.height = 0;
+        // The parry must travel: without a collection window the
+        // keeper vacuums his own deflection on the same tick and
+        // no corner or rebound can ever happen.
+        ball.parryTicks = 10;
         state.stats.saves[defendingTeam] += 1;
         state.stats.player[keeper.id].saves += 1;
         state.fx.saveTick = state.tick;
@@ -596,11 +630,16 @@ function stepBall(state, dt) {
       }
     }
   }
+  if (ball.parryTicks > 0) ball.parryTicks -= 1;
   for (const p of state.players) {
     if (state.phase !== "play") break;
     if (ball.passFrom === p.id) continue;
+    if (ball.parryTicks > 0) continue;
     const d = dist(ball.x, ball.y, p.x, p.y);
-    if (d < PLAYER_R + BALL_R + 4) {
+    // The named receiver controls the ball with a wider first
+    // touch than a bystander or interceptor.
+    const controlR = ball.passTarget === p.id ? PLAYER_R + BALL_R + 17 : PLAYER_R + BALL_R + 4;
+    if (d < controlR) {
       if (ball.passTarget === p.id || (ball.passFrom !== null && p.team === state.players[ball.passFrom].team)) {
         if (ball.passFrom !== null && p.id !== ball.passFrom) {
           if (state.players[ball.passFrom].team === 0) {
@@ -633,7 +672,10 @@ function stepBall(state, dt) {
         state.events.push({ type: "interception", tick: state.tick, by: p.id });
         return;
       }
-      if (!ball.shot) {
+      // A live pass is never a loose ball: without this guard a
+      // presser standing on the carrier vacuums the pass at the
+      // source before the interception distance can apply.
+      if (!ball.shot && ball.passFrom === null) {
         ball.owner = p.id;
         ball.free = false;
         ball.lastTouchTeam = p.team;
