@@ -33,6 +33,11 @@ export function createScript() {
     wantShoot: false,
     f2Armed: false,
     wp: 0,
+    // Corner-play parameters, swept against the seeded arc: the
+    // cutback waypoint height, the across-goal shot charge, and
+    // the aim offset from goal centre.
+    corner: { wy: 345, charge: 0.35, aim: 19 },
+    shotAim: { x: 1200, y: 401 },
     log: [],
   };
   return script;
@@ -202,39 +207,71 @@ export function scriptInput(state, script) {
       input.sprint = pressure < 160;
     } else if (carrier.id !== 4) {
       const nine = state.players[4];
-      input.aim = { x: nine.x + 70, y: nine.y - 25 };
-      if (script.passCooldown <= 0) {
+      input.aim = { x: nine.x + 90, y: nine.y - 10 };
+      // Launch the switch from deep left so the pressers trail the
+      // ball flight and #9 receives sprinting into open channel.
+      if (script.passCooldown <= 0 && (carrier.x < 385 || state.tick > 950)) {
         input.pass = true;
         script.passCooldown = 50;
       }
-      Object.assign(input, moveTo(state, carrier, 620, 385));
+      Object.assign(input, moveTo(state, carrier, 340, 400));
       input.sprint = true;
     } else {
       const keeper = state.players[5];
-      input.aim = { x: goal.x, y: goal.y + (keeper.y < goal.y ? 56 : -56) };
       const dGoal = dist(carrier.x, carrier.y, goal.x, goal.y);
       const pressure = nearestOpponent(state, carrier);
+      // Corner choreography: #9 drives the right channel to the
+      // byline, cuts back across the keeper's tracking line, and
+      // shoots across goal. The keeper, drawn toward the byline
+      // ball, can only palm the shot behind at full stretch —
+      // Harbour earns the corner the cover frame is captured on.
+      // After the corner delivery #9 is in the box and finishes.
+      const cp = script.corner;
+      const waypoints = [[1120, 485], [1055, cp.wy]];
       if (script.wantShoot) {
+        input.aim = script.shotAim;
         input.chargeHeld = state.charge < script.chargeTarget;
-        if (!input.chargeHeld) script.wantShoot = false;
-      } else if (dGoal < 205) {
+        // Keep sprinting the cutback while charging: the keeper's
+        // tracking lags the lateral ball movement, so at release
+        // he is off the shot line and can only palm it behind.
+        if (state.stats.corners[0] === 0) {
+          Object.assign(input, moveTo(state, carrier, waypoints[1][0], waypoints[1][1]));
+          input.sprint = true;
+        }
+        if (!input.chargeHeld) {
+          script.wantShoot = false;
+          script.wp = 0;
+        }
+      } else if (state.stats.corners[0] >= 1 && dGoal < 170) {
+        script.shotAim = { x: goal.x, y: goal.y + (keeper.y < goal.y ? 56 : -56) };
         script.wantShoot = true;
         script.chargeTarget = 0.3;
+        input.aim = script.shotAim;
         input.chargeHeld = true;
-      } else if (pressure < 38 && script.passCooldown <= 0) {
+      } else if (pressure < 30 && script.passCooldown <= 0 && state.stats.corners[0] === 0) {
         const mate = passToMate(state, carrier, true);
         input.aim = { x: mate.x, y: mate.y };
         input.pass = true;
         script.passCooldown = 50;
       } else {
-        const waypoints = [[1075, 300], [1090, 430]];
         let [tx, ty] = waypoints[Math.min(script.wp, waypoints.length - 1)];
-        if (dist(carrier.x, carrier.y, tx, ty) < 60 && script.wp < waypoints.length - 1) {
+        if (dist(carrier.x, carrier.y, tx, ty) < 48 && script.wp < waypoints.length - 1) {
           script.wp += 1;
           [tx, ty] = waypoints[script.wp];
         }
-        Object.assign(input, moveTo(state, carrier, tx, ty));
-        input.sprint = true;
+        if (script.wp >= 1 && dist(carrier.x, carrier.y, tx, ty) < 150
+          && state.stats.corners[0] === 0) {
+          script.shotAim = { x: goal.x, y: goal.y + cp.aim };
+          script.wantShoot = true;
+          script.chargeTarget = cp.charge;
+          input.aim = script.shotAim;
+          input.chargeHeld = true;
+          Object.assign(input, moveTo(state, carrier, tx, ty));
+          input.sprint = true;
+        } else {
+          Object.assign(input, moveTo(state, carrier, tx, ty));
+          input.sprint = true;
+        }
       }
     }
   } else if (script.stage === 1) {
@@ -376,6 +413,10 @@ function captureInfo(state) {
     formation: state.formation,
     phase: state.phase,
     route: state.lastRoute,
+    weather: state.weather.kind,
+    setpiece: state.setpiece ? state.setpiece.kind : null,
+    corners: [...state.stats.corners],
+    saves: [...state.stats.saves],
   };
 }
 
@@ -389,14 +430,12 @@ export function runStaging(seed, stopAt) {
     const input = scriptInput(state, script);
     step(state, input, TICK);
     if (!captures.cover) {
-      // Cover is the mid-half breakaway: HAR #9 sprinting clear in
-      // the right-centre channel after the switch pass, clock at or
-      // below 52, ball well away from the centre spot, same-kit
-      // discs separated, a defender trailing, the far keeper off
-      // his line, and no disc under the title card.
-      const carrier = state.ball.owner !== null ? state.players[state.ball.owner] : null;
+      // Cover is the corner set piece: Harbour's taker on the arc,
+      // the box loaded with countable discs, the keeper set, rain
+      // over the harbour pitch, 0-0 in the opening window, and no
+      // disc under the title card.
+      const sp = state.setpiece;
       let sameMin = Infinity;
-      let nearOpp = Infinity;
       let bannerOverlap = 0;
       for (let i = 0; i < state.players.length; i++) {
         for (let j = i + 1; j < state.players.length; j++) {
@@ -405,29 +444,23 @@ export function runStaging(seed, stopAt) {
           if (a.team === b.team) sameMin = Math.min(sameMin, dist(a.x, a.y, b.x, b.y));
         }
       }
-      if (carrier) {
-        for (const p of state.players) {
-          if (p.team === 1 && p.role !== 0) {
-            nearOpp = Math.min(nearOpp, dist(p.x, p.y, carrier.x, carrier.y));
-          }
-        }
-      }
       for (const p of state.players) {
         const r = (p.role === 0 ? 31 : 27) + 5;
         const nx = Math.max(390, Math.min(890, p.x));
         const ny = Math.max(86, Math.min(152, p.y));
         if (dist(p.x, p.y, nx, ny) < r) bannerOverlap += 1;
       }
-      const ballDist256 = Math.hypot((state.ball.x - 640) / 5, (state.ball.y - 401) / 4.5);
-      const ok = state.phase === "play"
+      const taker = sp ? state.players[sp.takerId] : null;
+      const nine = state.players[4];
+      const ok = state.phase === "setpiece"
+        && sp && sp.kind === "corner" && sp.team === 0
         && state.half === 1
         && state.score[0] === 0 && state.score[1] === 0
-        && carrier && carrier.id === 4 && carrier.sprinting
-        && Math.ceil(state.timeLeft) <= 52
-        && ballDist256 >= 65
-        && sameMin >= 74 && nearOpp >= 44
-        && state.ball.trail.length >= 6
-        && 1200 - state.players[5].x >= 20
+        && state.timeLeft >= 44
+        && sp.timer <= 0.62 && sp.timer >= 0.2
+        && taker && dist(taker.x, taker.y, sp.x, sp.y) < 70
+        && dist(nine.x, nine.y, 1200 - 120, 401 - 52) < 60
+        && sameMin >= 74
         && bannerOverlap === 0;
       if (ok) {
         captures.cover = captureInfo(state);
