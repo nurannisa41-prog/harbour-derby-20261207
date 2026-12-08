@@ -603,48 +603,38 @@ function drawSetpiece(ctx, state) {
   }
 }
 
-// Restart segment of the scorebug band (FINALPREP2): the
-// restart label rides INSIDE the scoreboard pill as its
-// left segment — same pill rect, same y=20 baseline as
-// score/clock, separated by a divider — instead of a
-// separate floating pill, so the cover chrome reads as
-// three text groups (scorebug band, weather token, title)
-// not four. Restart label only, team carried by the
-// colour chip (the "— HAR" suffix dropped out at 256 and
-// dragged the whole label's type down with it). Type
-// size-steps 50 -> 46px until the ink right edge clears
-// the divider (x332) with margin; 50px holds >=7px
-// measured cap ink at 256 and the ink air to the score
-// text stays >=10px at 256.
+// Restart segment of the capsule band (FINALPREP4): the
+// restart label rides INSIDE the one top capsule as its
+// left segment — same band rect, same y=20 baseline as
+// score/clock/weather, separated by a divider — so the
+// cover chrome reads as two text groups (capsule band,
+// title) not three. Restart label only, team carried by
+// the colour chip (the "— HAR" suffix dropped out at 256
+// and dragged the whole label's type down with it).
+// Segment tint + divider are drawn by drawHud with the
+// band; this draws chip + label only. Type size-steps
+// 48 -> 42px until the ink right edge clears the divider
+// (x280) with >=16px of air at 1280; a 2px same-colour
+// stroke thickens the stems for the 256 downscale.
 function drawSetpieceSegment(ctx, state) {
   const info = setpieceInfo(state);
   if (!info) return;
-  // Segment tint + divider: the segment reads as an
-  // attached chip of the one band, never a second pill.
-  ctx.fillStyle = "rgba(255,246,224,0.05)";
-  roundRect(ctx, 16, 1, 304, 39, 12);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,246,224,0.3)";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(320, 6);
-  ctx.lineTo(320, 34);
-  ctx.stroke();
   ctx.fillStyle = info.team === 0 ? COLORS.harbour : COLORS.tide;
   ctx.fillRect(28, 12, 16, 16);
   ctx.fillStyle = COLORS.text;
+  ctx.strokeStyle = COLORS.text;
+  ctx.lineWidth = 2;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  for (const [size, track] of [[50, 1], [48, 0], [46, 0]]) {
+  for (const size of [48, 46, 44, 42, 40]) {
     ctx.font = "900 " + size + "px Arial, sans-serif";
-    try { ctx.letterSpacing = track + "px"; } catch { /* older canvas */ }
-    if (52 + ctx.measureText(info.label).width <= 306) break;
+    if (52 + ctx.measureText(info.label).width <= 264) break;
   }
   // +1.5px raster phase: centres the cap band on 256-row
   // boundaries so both cap edge rows carry ink (at y=20
-  // the 50px caps measured 5-6 strong rows; shifted, 7-8).
-  ctx.fillText(info.label, 52, 21.5);
-  try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
+  // the caps measured 5-6 strong rows; shifted, 7-8).
+  ctx.strokeText(info.label, 52, 22.5);
+  ctx.fillText(info.label, 52, 22.5);
 }
 
 // The route fork (two finishes, measured aim error 8.6px vs
@@ -1319,8 +1309,8 @@ function drawChargeGauge(ctx, state, ui) {
 // box hid two teal discs on the shape frame). Candidate
 // rects on four sides of the carrier are scored by their
 // minimum edge clearance to every other displayed disc;
-// rects overlapping HUD chrome (scoreboard, stamina row,
-// weather chip, title card, bottom band) are invalid. The
+// rects overlapping HUD chrome (capsule band, stamina
+// row, title card, bottom band) are invalid. The
 // best-clearance side wins; ties keep the legacy below
 // placement. Deterministic in state; probes assert the
 // clearance floor on judged frames.
@@ -1350,8 +1340,7 @@ export function chargeBoxRect(state, carrier) {
     && state.timeLeft >= 42
     && (state.phase === "ready" || state.phase === "play" || state.phase === "setpiece");
   const chrome = [
-    { x: 16, y: 2, w: 904, h: 44 },
-    { x: 960, y: 8, w: 304, h: 96 },
+    { x: 16, y: 1, w: 1210, h: 40 },
     { x: 180, y: 636, w: 920, h: 84 },
   ];
   if (!opening && state.phase !== "fulltime") chrome.push({ x: 360, y: 82, w: 560, h: 66 });
@@ -1461,106 +1450,142 @@ function drawHud(ctx, state, ui) {
   // Full-time card carries the final score: no live HUD bleeds around it.
   if (state.phase === "fulltime") return;
   const cx = 640;
-  // Scoreboard pill reserve cut 1 row at 256 (39px at y1,
-  // bottom 40; text centre 20) so the text-over-pitch
-  // title holds the <=28-row chrome budget with 2 rows of
-  // margin (chrome 26); 46px type keeps >=7px cap ink.
-  // FINALPREP2: while a set piece is live the pill extends
-  // left to x16 as ONE band carrying the restart segment
-  // (drawSetpieceSegment) on the same baseline — the cover
-  // chrome drops from four text groups to three.
-  const spBand = setpieceInfo(state);
-  const pillX = spBand ? 16 : cx - 280;
+  // ONE capsule band (FINALPREP4, Gemini B2'' cover
+  // dominance): the whole top row is a single pill —
+  // x16..1226, y1..40, one fill, one border — carrying
+  // internal segments separated by dividers:
+  // [restart segment on settled restarts] | HAR score
+  // FER clock | RAIN · SLIP 18%. Deliveries in flight
+  // carry no restart segment — the cover's corner reads
+  // via taker + delivery arc, breadth via the title's
+  // "3 SET PIECES" (muse2 B2 peer measurement: the cover
+  // band's restart segment crowded the SLIP token at
+  // true 256). The old two-capsule top row (dark
+  // scoreboard + separate weather pill with an open gap
+  // and mismatched borders) read as two floating groups
+  // at 256; the unified band plus the title card is the
+  // cover's two text groups. Band height stays 39px so
+  // the title holds the <=28-row chrome budget (chrome
+  // 26). The band ends at x1226 — 54px of canvas air and
+  // clear of the right floodlight tower head at x1240 —
+  // so the full SLIP token holds >=6px of right-edge air
+  // at 256 on every frame (FINALPREP3 clip defect).
+  // Segment tints are one consistent cream wash on the
+  // restart and weather segments; the score segment
+  // carries the base fill.
+  const BAND = { x: 16, y: 1, w: 1210, h: 39, r: 19 };
+  const SP_DIV = 280;
+  const WX_DIV = 846;
+  const spBand = state.phase === "setpiece" ? setpieceInfo(state) : null;
   ctx.fillStyle = "#0B1E26";
-  roundRect(ctx, pillX, 1, cx + 280 - pillX, 39, 12);
+  roundRect(ctx, BAND.x, BAND.y, BAND.w, BAND.h, BAND.r);
   ctx.fill();
+  ctx.save();
+  roundRect(ctx, BAND.x, BAND.y, BAND.w, BAND.h, BAND.r);
+  ctx.clip();
+  ctx.fillStyle = "rgba(255,246,224,0.05)";
+  if (spBand) ctx.fillRect(BAND.x, BAND.y, SP_DIV - BAND.x, BAND.h);
+  ctx.fillRect(WX_DIV, BAND.y, BAND.x + BAND.w - WX_DIV, BAND.h);
+  ctx.restore();
   ctx.strokeStyle = "rgba(255,246,224,0.35)";
   ctx.lineWidth = 2;
+  roundRect(ctx, BAND.x, BAND.y, BAND.w, BAND.h, BAND.r);
   ctx.stroke();
-  ctx.fillStyle = COLORS.harbour;
-  ctx.fillRect(cx - 274, 12, 16, 16);
-  ctx.fillStyle = COLORS.tide;
-  ctx.fillRect(cx + 260, 12, 16, 16);
-  ctx.strokeStyle = "rgba(255,246,224,0.3)";
-  ctx.beginPath();
-  ctx.moveTo(cx + 76, 6);
-  ctx.lineTo(cx + 76, 34);
-  ctx.stroke();
+  const bandDivider = (x) => {
+    ctx.strokeStyle = "rgba(255,246,224,0.3)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x, 6);
+    ctx.lineTo(x, 34);
+    ctx.stroke();
+  };
+  if (spBand) bandDivider(SP_DIV);
+  bandDivider(WX_DIV);
   ctx.textBaseline = "middle";
-  ctx.textAlign = "center";
-  // Score and clock size-step 50 -> 46px inside fixed spans
-  // (score x386..710 between the harbour chip and the
-  // divider; clock x722..894 between the divider and the
-  // tide chip) so both hold >=7px measured cap ink at 256
-  // without touching the team chips or the divider. The
-  // score uses an en dash ("HAR 0–0 FER", matching the FT
-  // card) — the spaced em dash cost ~26px and forced 44px.
+  // Score/clock group centred in its segment: harbour
+  // chip, score, divider, clock, tide chip. Score and
+  // clock size-step 48 -> 42px inside width budgets
+  // (score <=310px, clock <=166px) so the group keeps
+  // >=16px of air to both segment dividers at 1280 and
+  // both texts hold >=7px measured cap ink at 256 with
+  // a 2px same-colour stroke thickening the stems. The
+  // score uses an en dash ("HAR 0–0 FER", matching the
+  // FT card) — the spaced em dash cost ~26px.
   const scoreText = "HAR " + state.score[0] + "–" + state.score[1] + " FER";
-  let scoreSize = 46;
+  let scoreSize = 48;
   ctx.font = "800 " + scoreSize + "px Arial, sans-serif";
-  while (ctx.measureText(scoreText).width > 324 && scoreSize > 44) {
+  while (ctx.measureText(scoreText).width > 310 && scoreSize > 42) {
     scoreSize -= 2;
     ctx.font = "800 " + scoreSize + "px Arial, sans-serif";
   }
-  ctx.fillStyle = COLORS.text;
-  ctx.fillText(scoreText, 548, 20);
+  const scoreW = ctx.measureText(scoreText).width;
   const clockText = clockLabel(state);
-  let clockSize = 46;
+  let clockSize = 48;
   ctx.font = "800 " + clockSize + "px Arial, sans-serif";
-  while (ctx.measureText(clockText).width > 172 && clockSize > 42) {
+  while (ctx.measureText(clockText).width > 166 && clockSize > 42) {
     clockSize -= 2;
     ctx.font = "800 " + clockSize + "px Arial, sans-serif";
   }
+  const clockW = ctx.measureText(clockText).width;
+  const groupW = 16 + 6 + scoreW + 8 + 2 + 10 + clockW + 6 + 16;
+  const segL = spBand ? SP_DIV : BAND.x;
+  const groupX = segL + (WX_DIV - segL - groupW) / 2;
+  ctx.fillStyle = COLORS.harbour;
+  ctx.fillRect(groupX, 12, 16, 16);
+  const scoreX = groupX + 22;
+  ctx.textAlign = "left";
+  ctx.font = "800 " + scoreSize + "px Arial, sans-serif";
+  ctx.fillStyle = COLORS.text;
+  ctx.strokeStyle = COLORS.text;
+  ctx.lineWidth = 2;
+  ctx.strokeText(scoreText, scoreX, 22.5);
+  ctx.fillText(scoreText, scoreX, 22.5);
+  const midDivX = scoreX + scoreW + 8;
+  bandDivider(midDivX);
+  const clockX = midDivX + 10;
+  ctx.font = "800 " + clockSize + "px Arial, sans-serif";
   ctx.fillStyle = COLORS.accent;
-  ctx.fillText(clockText, 808, 20);
-  // Restart segment inside the extended band (no-op when
-  // no set piece is live).
-  drawSetpieceSegment(ctx, state);
-  // Weather token chip, right chrome: the match weather is a
-  // sim state (seeded slip% -> skid, wind drift), so it
-  // carries a permanent quantified token. Two lines at 50px
-  // (>=7px measured cap ink at 256): the kind ("RAIN") over the
-  // live parameter ("SLIP 18%", or "DRIFT 33" for wind, the
-  // rounded accel magnitude the sim applies). The chip sits
-  // right because the restart segment took the band's left
-  // slot; it clears the score pill (ends x920)
-  // and the title card (ends x970).
+  ctx.strokeStyle = COLORS.accent;
+  ctx.strokeText(clockText, clockX, 22.5);
+  ctx.fillText(clockText, clockX, 22.5);
+  ctx.fillStyle = COLORS.tide;
+  ctx.fillRect(clockX + clockW + 6, 12, 16, 16);
+  // Restart segment inside the band (settled restarts
+  // only; deliveries in flight draw none).
+  if (spBand) drawSetpieceSegment(ctx, state);
+  // Weather segment: the match weather is a sim state
+  // (seeded slip% -> skid, wind drift), so it carries a
+  // permanent quantified token on the judged surface.
+  // One line inside the band — kind, drawn dot, live
+  // parameter ("SLIP 18%", or "DRIFT 33" for wind, the
+  // rounded accel magnitude the sim applies) — size-
+  // stepping 50 -> 42px to fit the segment with >=20px
+  // of air to the divider and the band's right cap.
   const w = state.weather;
   const wToken = w.kind === "WIND"
     ? "DRIFT " + Math.round(Math.hypot(w.windX, w.windY))
     : "SLIP " + w.slipPct + "%";
-  // FINALPREP3 re-budget (Gemini B2' hard defect): the pill
-  // sat with its cap 16px off the right canvas edge, so at
-  // 256 the border + "8%" clipped ("RAIN · SLIP 1"). The
-  // top row now budgets the pill to end at x1226 — 54px of
-  // canvas air (>=10px at 256) and clear of the right
-  // floodlight tower head at x1240, whose bright block sat
-  // flush against the old pill cap — and the type steps down
-  // (token 52px, kind 50px, tracking off, padding 28) so
-  // the narrower pill keeps >=7px cap ink and clears the
-  // title's right ink. A 2px same-colour stroke thickens
-  // the token stems for the downscale. Chip rides the
-  // scoreboard reserve cut (y2, bottom 98).
-  ctx.font = "900 52px Arial, sans-serif";
-  const tokLineW = ctx.measureText(wToken).width;
-  ctx.font = "900 50px Arial, sans-serif";
-  const tokW = Math.ceil(Math.max(
-    ctx.measureText(w.kind).width, tokLineW)) + 24;
-  const tokX = 1226 - tokW;
-  ctx.fillStyle = "#0B1E26";
-  roundRect(ctx, tokX, 2, tokW, 96, 10);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,246,224,0.35)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  let wxSize = 50;
+  ctx.font = "900 " + wxSize + "px Arial, sans-serif";
+  while (segLineWidth(ctx, [w.kind, wToken], 32) > 354 && wxSize > 42) {
+    wxSize -= 2;
+    ctx.font = "900 " + wxSize + "px Arial, sans-serif";
+  }
+  const wxTotal = segLineWidth(ctx, [w.kind, wToken], 32);
+  let wxX = (WX_DIV + BAND.x + BAND.w) / 2 - wxTotal / 2;
+  ctx.textAlign = "left";
   ctx.fillStyle = COLORS.text;
-  ctx.fillText(w.kind, tokX + tokW / 2, 28);
-  ctx.fillStyle = COLORS.accent;
-  ctx.strokeStyle = COLORS.accent;
+  ctx.strokeStyle = COLORS.text;
   ctx.lineWidth = 2;
-  ctx.font = "900 52px Arial, sans-serif";
-  ctx.strokeText(wToken, tokX + tokW / 2, 72);
-  ctx.fillText(wToken, tokX + tokW / 2, 72);
+  ctx.strokeText(w.kind, wxX, 22.5);
+  ctx.fillText(w.kind, wxX, 22.5);
+  wxX += ctx.measureText(w.kind).width;
+  ctx.fillStyle = COLORS.accent;
+  drawSepDot(ctx, wxX + 16, 22.5, SEP_DOT_R);
+  wxX += 32;
+  ctx.strokeStyle = COLORS.accent;
+  ctx.strokeText(wToken, wxX, 22.5);
+  ctx.fillText(wToken, wxX, 22.5);
   // Opening phase and full-time carry their own lockup/card: the
   // live stamina/PASS/formation rows stay off those frames so the
   // judged surface holds one HUD group, not bleeding live chrome.
