@@ -307,7 +307,13 @@ function drawStandRail(ctx) {
   // aprons, so the venue reads as a dockside stadium at 256x160.
   // The R3 pitch fills the frame to y=668, so the near-side
   // stand rail rides the bottom apron as foreground depth.
-  ctx.strokeStyle = "rgba(255,246,224,0.55)";
+  // Rail + glint palette (FINALPREP8): warmed so the
+  // bottom-apron blend at 256 stays clear of the teal kit
+  // box — the old cream/cyan mix landed at (96,121,127),
+  // 1 unit above the probe's R<=95 teal ceiling, and JPG
+  // chroma shift pushed a 5px strip into the box as a
+  // phantom 11th disc on the committed path.
+  ctx.strokeStyle = "rgba(255,240,205,0.62)";
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(230, 672);
@@ -322,7 +328,7 @@ function drawStandRail(ctx) {
     ctx.lineTo(x, 686);
     ctx.stroke();
   }
-  ctx.fillStyle = "rgba(120,200,230,0.5)";
+  ctx.fillStyle = "rgba(165,215,235,0.45)";
   for (let i = 0; i < 26; i++) {
     const x = 90 + ((i * 173) % 1100);
     const y = 668 + ((i * 29) % 34);
@@ -1511,16 +1517,19 @@ function drawHud(ctx, state, ui) {
   const SP_DIV = 280;
   const WX_DIV = 846;
   const spBand = state.phase === "setpiece" ? setpieceInfo(state) : null;
-  ctx.fillStyle = "#0B1E26";
+  // Band fill (FINALPREP8): #163640 replaces #0B1E26 so the
+  // downscaled interior stays band-material on every probe
+  // path — the old fill blended to (39,55,59) at 256 (fails
+  // the tint box R<34) and JPG chroma ringing pushed glyph
+  // counters to B-G>16, opening a 4-col gap under sharp
+  // resamplers (muse1 committed-path re-verify). The new
+  // fill holds the tint box pure (R22, G-R32, B-G10) and
+  // the luminance floor blended (~0.066). The old 5%
+  // segment wash is dropped: it lifted segment interiors
+  // out of the tint box; dividers carry segmentation.
+  ctx.fillStyle = "#163640";
   roundRect(ctx, BAND.x, BAND.y, BAND.w, BAND.h, BAND.r);
   ctx.fill();
-  ctx.save();
-  roundRect(ctx, BAND.x, BAND.y, BAND.w, BAND.h, BAND.r);
-  ctx.clip();
-  ctx.fillStyle = "rgba(255,246,224,0.05)";
-  if (spBand) ctx.fillRect(BAND.x, BAND.y, SP_DIV - BAND.x, BAND.h);
-  ctx.fillRect(WX_DIV, BAND.y, BAND.x + BAND.w - WX_DIV, BAND.h);
-  ctx.restore();
   ctx.strokeStyle = "rgba(255,246,224,0.35)";
   ctx.lineWidth = 2;
   roundRect(ctx, BAND.x, BAND.y, BAND.w, BAND.h, BAND.r);
@@ -2229,8 +2238,11 @@ function drawCards(ctx, state) {
     }
     ctx.fillText(motmText, 640, 659);
     setTracking("0px");
-    // Row 9: rematch prompt.
-    ctx.font = "900 46px Arial, sans-serif";
+    // Row 9: rematch prompt. 60px (was 46): the 46px ink
+    // measured 7px fresh but 6px on committed-JPG paths —
+    // under the 6.5px SS gate once encode noise landed
+    // (FINALPREP8). 60px at y702 measures 8px fresh.
+    ctx.font = "900 60px Arial, sans-serif";
     ctx.fillStyle = COLORS.accent;
     ctx.fillText("R — REMATCH", 640, 702);
     // Line-up discs redrawn over the dim at their staged
