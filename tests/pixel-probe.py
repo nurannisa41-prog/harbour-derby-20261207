@@ -79,8 +79,11 @@ def main():
             for x in range(w)] for y in range(h)]
     mask = [[any(raw[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2)) for xx in range(max(0, x - 1), min(w, x + 2)))
              for x in range(w)] for y in range(h)]
+    # Raw-pixel floor: a lone AA pixel (chevron/rim edge) dilates
+    # into a 9px fragment; real disc caps carry >=3 raw kit px.
     frags = [c for c in components(mask, w, h)
              if len(c) >= 3
+             and sum(1 for p in c if raw[p[1]][p[0]]) >= 3
              and 14 <= sum(p[0] for p in c) / len(c) <= 242
              and 45 <= sum(p[1] for p in c) / len(c) <= 145]
     parent = list(range(len(frags)))
@@ -172,6 +175,19 @@ def main():
     check("cover ball >=6px at 256 in flight over the box",
           ball_w >= 6 and ball_c is not None and ball_c[0] <= 238,
           f"ballW={ball_w}px centre={ball_c} comps={len(ball_comps)}")
+    # Ball detachment: the white body's right edge must sit clear
+    # of the touchline column (x=240) so the ball reads airborne
+    # off the arc, not parked on the line. The delivery geometry
+    # caps this gap near 1-2px (centre 37px@1280 from the line,
+    # flight x-range 1161-1184), so the gate is >=1px of pitch
+    # green between ball white and line white.
+    ball_gap = 0
+    for c in ball_comps:
+        cw = max(p[0] for p in c) - min(p[0] for p in c) + 1
+        if cw == ball_w:
+            ball_gap = 240 - (max(p[0] for p in c) + 1)
+    check("cover ball white edge detached from touchline (gap>=1px)",
+          ball_gap >= 1, f"edgeGap={ball_gap}px")
 
     # Floodlight depth: pitch-centre luma minus corner luma.
     def region_lum(img, x0, x1, y0, y1):
@@ -283,6 +299,61 @@ def main():
         check("outline reads >=2px at 256 (dark run on disc row)", thick >= 2, f"darkRun={thick}px disc@({cx},{cy})")
     else:
         check("outline reads >=2px at 256", False, "no teal disc found")
+
+    # Goal: 10 countable discs behind the GOAL bundle. Same
+    # component method as the cover (dilate, fragment merge by
+    # centre distance), with hue-widened kit masks: downscale
+    # overshoot pushes tide green past the cover box. Rendered
+    # discs sit >=15px apart centre-to-centre, so confetti
+    # fragments cannot bridge cores; isolated confetti groups
+    # fail the disc-shape filter on area.
+    def is_amber_g(px):
+        return px[0] >= 175 and 110 <= px[1] <= 205 and px[2] <= 115 and px[0] > px[1] + 40
+
+    def is_teal_g(px):
+        return px[0] <= 115 and px[1] >= 105 and px[2] >= 85 and px[1] > px[0] + 35
+
+    graw = [[is_amber_g(goal.getpixel((x, y))) or is_teal_g(goal.getpixel((x, y)))
+             for x in range(w)] for y in range(h)]
+    gmask2 = [[any(graw[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2)) for xx in range(max(0, x - 1), min(w, x + 2)))
+               for x in range(w)] for y in range(h)]
+    gfrags = [c for c in components(gmask2, w, h)
+              if len(c) >= 10
+              and sum(1 for p in c if graw[p[1]][p[0]]) >= 5
+              and 10 <= sum(p[0] for p in c) / len(c) <= 245
+              and 50 <= sum(p[1] for p in c) / len(c) <= 122]
+    gparent = list(range(len(gfrags)))
+
+    def gfind(i):
+        while gparent[i] != i:
+            gparent[i] = gparent[gparent[i]]
+            i = gparent[i]
+        return i
+
+    gcents = [(sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c)) for c in gfrags]
+    for i in range(len(gfrags)):
+        for j in range(i + 1, len(gfrags)):
+            if (gcents[i][0] - gcents[j][0]) ** 2 + (gcents[i][1] - gcents[j][1]) ** 2 <= 49:
+                gparent[gfind(i)] = gfind(j)
+    ggroups = {}
+    for i, c in enumerate(gfrags):
+        ggroups.setdefault(gfind(i), []).extend(c)
+
+    def disc_like(c):
+        bw = max(p[0] for p in c) - min(p[0] for p in c) + 1
+        bh = max(p[1] for p in c) - min(p[1] for p in c) + 1
+        # Width ceiling 28 admits the diving keeper's rotated
+        # ellipse (~26px bbox); merged disc pairs run >=30.
+        return (25 <= len(c) <= 320 and 7 <= bw <= 28 and 7 <= bh <= 24
+                and len(c) / (bw * bh) >= 0.3
+                and 10 <= sum(p[0] for p in c) / len(c) <= 245
+                and 50 <= sum(p[1] for p in c) / len(c) <= 122)
+
+    gcenters = [(round(sum(p[0] for p in c) / len(c)), round(sum(p[1] for p in c) / len(c)))
+                for c in ggroups.values() if disc_like(c)]
+    check("goal 10 countable discs at 256 (bundle occludes none)",
+          len(gcenters) == 10,
+          f"discs={len(gcenters)} centers={gcenters}")
 
     # Goal: GK zone teal distinctness.
     zone_teal = sum(1 for y in range(55, 116) for x in range(0, 61) if near(goal.getpixel((x, y)), TEAL, 70))

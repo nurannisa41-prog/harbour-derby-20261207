@@ -70,7 +70,7 @@ PASS [P7] fulltime: both goal nets drawn at mouth height — nets=2
 PASS [P7] fulltime: every text draw carries font/align/fill state — texts=21
 PASS [P7] fulltime: tactic badge suppressed (title/goal/card frame) — none
 PASS [P7] cover: corner delivery in flight (ball airborne off the arc, box loaded) + title + weather chrome, zero banner overlap — CORNER — HAR | HARBOUR DERBY | FIRST TO 3 · GOLDEN GOAL | HAR 0 — 0 FER | 1ST 51 | RAIN · WET PITCH bannerOverlap=0 travelled=87
-PASS [P7] cover: subtitle cap >=6px at 256, apron carries no telemetry text — subCap256=6.4 texts=16
+PASS [P7] cover: subtitle cap >=7px at 256, apron carries no telemetry text — subCap256=7.3 texts=16
 PASS [P7] cover: score numerals >=28px — 800 42px Arial, sans-serif
 PASS [P7] geometry: top chrome <=23.1% and pitch >=65% of frame height — chrome=21.9% pitch=67.5%
 PASS [P7] shape: 1-1 / 2ND 24 / PASS x4 / pressing / bar-only stamina + PRESS badge — 64% | HAR 1 — 1 FER | 2ND 24 | 38% | PASS ×4 | PRESS
@@ -79,11 +79,11 @@ PASS [P7] shape: charge in 0.58-0.82 power-bar window — charge=0.64
 PASS [P7] goal: GOAL! pop + drawn-arrow '1-1 -> 2-1 - HAR #7' subtitle + badge, zero banner/disc overlap, no orphan bar — GOAL! | 2–1 · HAR #7 | PLACED FINISH arrowWing@1280=16px bannerDiscOverlap=0 orphanBar=false
 PASS [P7] goal: confetti burst drawn with net mouths clipped + crowd surge state — confettiDrawn=14 netClipped=14 crowd=surge
 PASS [P7] goal: risen ball height + keeper dive present — height=0.77 dive=0.30
-PASS [P7] fulltime: GG banner + winner + 3-line ledger + route pills + rematch >=6px ink — HAR  #9 (1ST 49')  ·  #7 (2ND 21') | FER  #9 (2ND 45')  ·  #8 (2ND 18') | GG — HAR #9 POWER SHOT rematchInk256=6.3
+PASS [P7] fulltime: GG banner + winner + 3-line ledger + route pills + rematch >=6px ink — HAR  #9 (1ST :49)  ·  #7 (2ND :21) | FER  #9 (2ND :45)  ·  #8 (2ND :18) | GG — HAR #9 POWER SHOT rematchInk256=6.3
 PASS [P7] fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed
 PASS [P7] fulltime: one-line stats from sim state (no POSS) + MOTM is top scorer (HAR #9, 2 goals) — SHOTS 10–14  ·  SAVES 12–7  ·  CORNERS 2–2 | MOTM HAR #9 — 2 GOALS statsCap256=6.7
 PASS [P7] fulltime: ledger rows >=6px cap ink @256 (parenthesised stamps) — ink=8.9,8.9,12.1
-PASS [P7] geometry: pitch is the dominant body (>=55% of frame) — area=59.1% player@256=11.6px ball@256=9.7px
+PASS [P7] geometry: pitch is the dominant body (>=55% of frame) — area=59.1% player@256=11.6px ball@256=9.0px
 PASS [P7] contrast text vs pill >= 4.5:1 — 15.89:1
 PASS [P7] contrast accent clock vs pill >= 4.5:1 — 11.17:1
 PASS [P7] contrast harbour kit vs pitchA >= 3:1 — 5.62:1
@@ -101,17 +101,17 @@ PASS [P9] player outline is a true 2px at 256 (10px stroke at 1280) — bodyStro
 PASS [P9] keeper discs carry team kit (5 amber + 5 teal bodies) — harbour=5 tide=5
 PASS [P9] keeper role marked by gold stripe on both discs — stripes=2
 PASS [P9] cover 5+5 countability: disc >=11.5px, same-kit core edge gap >=2px at 256 — diameter@256=11.6px sameKitCentre@256=12.5px sameKitCoreGap@256=2.1px crossKitDuelCentre@256=14.3px
-PASS [P9] cover ball >= 6px at 256 (paneled, gold-rimmed) — ballDiam@256=15.0px
+PASS [P9] cover ball >= 6px at 256 (paneled, gold-rimmed) — ballDiam@256=16.6px
 PASS [P9] floodlight cones drawn (corner wedges, luma checked in pixel probe) — cones=2
 PASS [P9] goal route badge ink >= 10px at 256 — font=72px ink@256=10.3px
 PASS [P9] FT route badges ink >= 10px at 256 (two route types displayed) — placedFont=70px powerFont=70px ink@256=10.0px
 PASS [P9] FT ledger cut to 3 grouped lines (ink reported) — lines=3 font=56px ink@256=8.0px
-PASS [P9] micro-HUD purged: no STAMINA word, numerals >=26px, PASS >=24px, badge >=22px — stamina=36 pass=30 badge=26
+PASS [P9] micro-HUD purged: no STAMINA word, stamina numerals >=42px (ink >=6px@256), PASS >=24px, badge >=22px — stamina=46 pass=30 badge=26
 PASS [P9] PASS badge rises across frames (suppressed x0 at kickoff, x4 in play)
 PASS [P9] all HUD fonts >= 22px at 1280 across judged frames — min=26px (cover:RAIN · WET PITCH)
 PASS [P9] goal frame: tactic HUD hidden behind GOAL bundle
-PASS [P9] charge gauge: curved arc >=10px, dark track + gold-orange sweep ratio 0.55-0.85, % >=28px — track=1 filledSegs=3 ratio=0.64 pct=64%
-PASS [P9] goal-frame ball 1.6-1.8x with detached shadow reads in net — ballR=43.1 height=0.77
+PASS [P9] charge gauge: curved arc >=10px, dark track + gold-orange sweep ratio 0.55-0.85, % >=42px (ink >=6px@256) — track=1 filledSegs=3 ratio=0.64 pct=64%
+PASS [P9] goal-frame ball 1.6-1.8x with detached shadow reads in net — ballR=46.5 height=0.77
 PASS [P9] clock monotonic across judged frames (45 -> 24 -> 22) — 51 -> 24 -> 21
 PASS [P9] cover apron free of route telemetry text — coverTexts=16
 PASS [P9] weather reads on judged frames (chip + rain streaks + wet-pitch puddles) — chipAll=true streakStrokes=1 puddles=107
@@ -125,7 +125,7 @@ PASS [P8] capture hash logged (cover) — tick=835 hash=f17e52a3
 PASS [P8] capture hash logged (shape) — tick=7008 hash=7f9484d3
 PASS [P8] capture hash logged (goal) — tick=7344 hash=02608bd0
 PASS [P8] capture hash logged (fulltime) — tick=10313 hash=67f5ac5c
-PASS [P8] main.ts double-run writes identical bytes — dossier=1005805B screenshots=4
+PASS [P8] main.ts double-run writes identical bytes — dossier=950406B screenshots=4
 ----
 checks=128 failures=0
 ALL PROBES PASS

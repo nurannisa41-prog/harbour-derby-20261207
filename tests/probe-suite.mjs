@@ -632,6 +632,7 @@ function makeStubCtx() {
     restore() {},
     translate() {},
     rotate() {},
+    scale() {},
     clip() {},
     createRadialGradient() { return { addColorStop() {} }; },
     createLinearGradient() { return { addColorStop() {} }; },
@@ -729,8 +730,8 @@ function probe7() {
         + " bannerOverlap=" + bannerOverlap + " travelled=" + travelled.toFixed(0));
     const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "FIRST TO 3 · GOLDEN GOAL");
     const subCap256 = subCall ? parseInt(subCall.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
-    check("P7", "cover: subtitle cap >=6px at 256, apron carries no telemetry text",
-      !!subCall && subCap256 >= 6
+    check("P7", "cover: subtitle cap >=7px at 256, apron carries no telemetry text",
+      !!subCall && subCap256 >= 7
         && !t.some((x) => /FORK|err |FINISHES|2\.06/.test(x)),
       "subCap256=" + subCap256.toFixed(1) + " texts=" + t.length);
     const scoreCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "HAR 0 — 0 FER");
@@ -768,7 +769,7 @@ function probe7() {
     const goalCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "GOAL!");
     const badgeCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "PLACED FINISH");
     const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.includes("HAR #7"));
-    const headIdx = f.ctx.calls.findIndex((c) => c.m === "moveTo" && c.x === 728);
+    const headIdx = f.ctx.calls.findIndex((c) => c.m === "moveTo" && c.x === 565);
     const headWing = headIdx >= 0
       ? Math.abs(f.ctx.calls[headIdx + 2].y - f.ctx.calls[headIdx + 1].y) / 2
       : 0;
@@ -817,7 +818,7 @@ function probe7() {
     check("P7", "fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed",
       f.state.score[0] === 3 && f.state.score[1] === 2
         && !t.some((x) => /STAMINA|PASS ×|BALANCED|PRESS|COUNTER/.test(x))
-        && ledger[0] === "HAR  #9 (1ST 49')  ·  #7 (2ND 21')" && ledger[1] === "FER  #9 (2ND 45')  ·  #8 (2ND 18')"
+        && ledger[0] === "HAR  #9 (1ST :49)  ·  #7 (2ND :21)" && ledger[1] === "FER  #9 (2ND :45)  ·  #8 (2ND :18)"
         && ledger[2] === "GG — HAR #9 POWER SHOT");
     const stats = computeStats(f.state);
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
@@ -840,7 +841,7 @@ function probe7() {
   {
     const area = (PITCH.w * PITCH.h) / (1280 * 720);
     check("P7", "geometry: pitch is the dominant body (>=55% of frame)", area >= 0.55,
-      "area=" + (area * 100).toFixed(1) + "% player@256=" + ((PLAYER_R + 4 + 5) * 2 / 5).toFixed(1) + "px ball@256=" + (BALL_R * 2.2 * 2 / 5).toFixed(1) + "px");
+      "area=" + (area * 100).toFixed(1) + "% player@256=" + ((PLAYER_R + 4 + 5) * 2 / 5).toFixed(1) + "px ball@256=" + (BALL_R * 2.05 * 2 / 5).toFixed(1) + "px");
     const pairs = [
       ["text vs pill", COLORS.text, COLORS.pill, 4.5],
       ["accent clock vs pill", COLORS.accent, COLORS.pill, 4.5],
@@ -1014,8 +1015,8 @@ function probe9() {
     const stamCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "38%");
     const passCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "PASS ×4");
     const formCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "PRESS");
-    check("P9", "micro-HUD purged: no STAMINA word, numerals >=26px, PASS >=24px, badge >=22px",
-      !t.includes("STAMINA") && fontPx(stamCall) >= 26 && fontPx(passCall) >= 24 && fontPx(formCall) >= 22,
+    check("P9", "micro-HUD purged: no STAMINA word, stamina numerals >=42px (ink >=6px@256), PASS >=24px, badge >=22px",
+      !t.includes("STAMINA") && fontPx(stamCall) >= 42 && fontPx(passCall) >= 24 && fontPx(formCall) >= 22,
       "stamina=" + fontPx(stamCall) + " pass=" + fontPx(passCall) + " badge=" + fontPx(formCall));
     const coverPass = texts(frames.cover).some((x) => x.includes("PASS ×"));
     check("P9", "PASS badge rises across frames (suppressed x0 at kickoff, x4 in play)", !coverPass && t.includes("PASS ×4"));
@@ -1037,7 +1038,7 @@ function probe9() {
   }
   {
     const gaugePct = frames.shape.ctx.calls.find((c) => c.m === "fillText" && /^\d+%$/.test(c.text)
-      && c.text === Math.round(frames.shape.state.charge * 100) + "%" && fontPx(c) >= 28);
+      && c.text === Math.round(frames.shape.state.charge * 100) + "%" && fontPx(c) >= 42);
     const carrier = frames.shape.state.players[frames.shape.state.ball.owner];
     const gaugeArcs = frames.shape.ctx.calls.filter((c) => c.m === "arc" && c.r === 54 && c.lw === 14
       && Math.abs(c.x - carrier.x) < 1 && Math.abs(c.y - carrier.y) < 1);
@@ -1046,8 +1047,8 @@ function probe9() {
     const sweepTotal = track.length ? track[0].a1 - track[0].a0 : 0;
     const filledSweep = filled.reduce((sum, c) => sum + (c.a1 - c.a0), 0);
     const ratio = sweepTotal > 0 ? filledSweep / sweepTotal : 0;
-    check("P9", "charge gauge: curved arc >=10px, dark track + gold-orange sweep ratio 0.55-0.85, % >=28px",
-      track.length === 1 && filled.length === 3 && ratio >= 0.55 && ratio <= 0.85 && fontPx(gaugePct) >= 28,
+    check("P9", "charge gauge: curved arc >=10px, dark track + gold-orange sweep ratio 0.55-0.85, % >=42px (ink >=6px@256)",
+      track.length === 1 && filled.length === 3 && ratio >= 0.55 && ratio <= 0.85 && fontPx(gaugePct) >= 42,
       "track=" + track.length + " filledSegs=" + filled.length + " ratio=" + ratio.toFixed(2) + " pct=" + (gaugePct ? gaugePct.text : "missing"));
     const ball = frames.goal.state.ball;
     const ballArc = frames.goal.ctx.calls.find((c) => c.m === "arc" && Math.abs(c.x - ball.x) < 1 && Math.abs(c.y - ball.y) < 1 && c.r > 30);
