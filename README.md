@@ -1,4 +1,4 @@
-# HARBOUR DERBY · 5v5 · AI POWER · Set Pieces · Golden Goal
+# HARBOUR DERBY · 5v5 · 3 Formations · 3 Set Pieces · 3 Weathers · Golden Goal
 
 ![make.fun](https://make.fun/badge/best-soccer-game-20261207-1600.svg)
 ![rank](https://make.fun/badge/best-soccer-game-20261207-1600/nurannisa41-prog/harbour-derby-20261207/rank.svg)
