@@ -718,23 +718,31 @@ function probe7() {
     const cornerArc = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 20);
     const deliveryArc = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
     const cornerCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "CORNER");
+    // Judged separators are drawn dots (r=6 arcs), never text
+    // middots: the subtitle dot sits in the title card, the
+    // weather dot in the top-left chip.
+    const subDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 6 && c.x > 600 && c.x < 680 && c.y > 130 && c.y < 155);
+    const wxDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 6 && c.x > 16 && c.x < 360 && c.y > 6 && c.y < 54);
     check("P7", "cover: corner delivery in flight (ball airborne off the arc, box loaded) + title + weather chrome, zero banner overlap",
       f.state.phase === "play" && b.owner === null && b.passFrom !== null && b.passTarget === 4
         && fromCorner && b.height >= 0.4 && travelled >= 84
         && cornerArc.length >= 1 && deliveryArc.length >= 1
         && f.state.weather.kind === "RAIN"
-        && t.includes("HARBOUR DERBY") && t.includes("FIRST TO 3 · GOLDEN GOAL")
-        && t.includes("RAIN · WET PITCH") && t.includes("CORNER")
+        && t.includes("HARBOUR DERBY") && t.includes("FIRST TO 3") && t.includes("GOLDEN GOAL") && subDot
+        && t.includes("RAIN") && t.includes("WET PITCH") && wxDot
+        && !t.some((x) => x.includes("·"))
+        && t.includes("CORNER")
         && !t.some((x) => x.includes("CORNER —"))
         && !!cornerCall && parseInt(cornerCall.font.match(/(\d+)px/)[1], 10) >= 42
         && t.includes("HAR 0 — 0 FER") && t.includes("1ST 51") && bannerOverlap === 0
         && !t.some((x) => /WASD|MOUSE AIM|K SHOOT/.test(x)),
       t.filter((x) => /HARBOUR|FIRST|HAR |1ST|RAIN|CORNER/.test(x)).join(" | ")
+        + " subDot=" + subDot + " wxDot=" + wxDot
         + " bannerOverlap=" + bannerOverlap + " travelled=" + travelled.toFixed(0));
-    const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "FIRST TO 3 · GOLDEN GOAL");
+    const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "FIRST TO 3");
     const subCap256 = subCall ? parseInt(subCall.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
-    check("P7", "cover: subtitle cap >=7px at 256, apron carries no telemetry text",
-      !!subCall && subCap256 >= 7
+    check("P7", "cover: subtitle 50px cap >=7px at 256 with drawn-dot separator, apron carries no telemetry text",
+      !!subCall && parseInt(subCall.font.match(/(\d+)px/)[1], 10) >= 50 && subCap256 >= 7 && subDot
         && !t.some((x) => /FORK|err |FINISHES|2\.06/.test(x)),
       "subCap256=" + subCap256.toFixed(1) + " texts=" + t.length);
     const scoreCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "HAR 0 — 0 FER");
@@ -774,10 +782,22 @@ function probe7() {
     const goalCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "GOAL!");
     const badgeCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "PLACED FINISH");
     const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.includes("HAR #7"));
-    const headIdx = f.ctx.calls.findIndex((c) => c.m === "moveTo" && c.x === 565);
-    const headWing = headIdx >= 0
-      ? Math.abs(f.ctx.calls[headIdx + 2].y - f.ctx.calls[headIdx + 1].y) / 2
+    // Delta chevron: moveTo -> lineTo (tip) -> lineTo stroked
+    // at lw 9. Wing = half the vertical span; ink height at
+    // 256 = (2*wing + stroke) / 5 must clear 5px so the mark
+    // cannot collapse into a hyphen at judge scale.
+    const chevIdx = f.ctx.calls.findIndex((c, i, arr) => c.m === "moveTo"
+      && arr[i + 1] && arr[i + 1].m === "lineTo"
+      && arr[i + 2] && arr[i + 2].m === "lineTo"
+      && arr[i + 3] && arr[i + 3].m === "stroke" && arr[i + 3].lw === 9);
+    const chevWing = chevIdx >= 0
+      ? Math.abs(f.ctx.calls[chevIdx + 2].y - f.ctx.calls[chevIdx].y) / 2
       : 0;
+    const chevDepth = chevIdx >= 0 ? f.ctx.calls[chevIdx + 1].x - f.ctx.calls[chevIdx].x : 0;
+    const chevInk256 = (chevWing * 2 + 9) / 5;
+    const goalDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 6
+      && c.x > GOAL_SUBTITLE.x && c.x < GOAL_SUBTITLE.x + GOAL_SUBTITLE.w
+      && c.y > GOAL_SUBTITLE.y && c.y < GOAL_SUBTITLE.y + GOAL_SUBTITLE.h);
     let bannerDiscOverlap = 0;
     for (const rect of [GOAL_BADGE, GOAL_SUBTITLE]) {
       for (const p of f.state.players) {
@@ -788,17 +808,19 @@ function probe7() {
       }
     }
     const orphanBar = f.ctx.calls.some((c) => c.m === "moveTo" && c.x === 496 && c.y === 116);
-    check("P7", "goal: GOAL! pop + drawn-arrow '1-1 -> 2-1 - HAR #7' subtitle + badge, zero banner/disc overlap, no orphan bar",
+    check("P7", "goal: GOAL! pop + chevron '1-1 > 2-1 - HAR #7' subtitle + badge, zero banner/disc overlap, no orphan bar",
       !!goalCall && parseInt(goalCall.font.match(/(\d+)px/)[1], 10) >= 40
-        && t.includes("1–1") && t.includes("2–1 · HAR #7")
-        && headWing >= 16
+        && t.includes("1–1") && t.includes("2–1") && t.includes("HAR #7") && goalDot
+        && !t.some((x) => x.includes("·"))
+        && chevWing >= 20 && chevDepth >= 24 && chevInk256 >= 5
         && !!subCall && parseInt(subCall.font.match(/(\d+)px/)[1], 10) >= 40
         && !!badgeCall && parseInt(badgeCall.font.match(/(\d+)px/)[1], 10) >= 70
         && bannerDiscOverlap === 0 && !orphanBar
         && !t.some((x) => x.includes("PASS ×0"))
         && !t.some((x) => /^(BALANCED|PRESS|COUNTER)$/.test(x)),
       t.filter((x) => /GOAL|#|PLACED/.test(x)).join(" | ")
-        + " arrowWing@1280=" + headWing + "px bannerDiscOverlap=" + bannerDiscOverlap + " orphanBar=" + orphanBar);
+        + " chevWing@1280=" + chevWing + "px chevDepth=" + chevDepth + "px chevInk@256=" + chevInk256.toFixed(1)
+        + "px goalDot=" + goalDot + " bannerDiscOverlap=" + bannerDiscOverlap + " orphanBar=" + orphanBar);
     const netPieces = f.state.fx.confetti.filter((c) => (c.x < PITCH.x + 6 || c.x > PITCH.x + PITCH.w - 6) && Math.abs(c.y - (PITCH.y + PITCH.h / 2)) <= MOUTH_HALF + 14).length;
     check("P7", "goal: confetti burst drawn with net mouths clipped + crowd surge state",
       confetti.length >= 12 && confetti.length === f.state.fx.confetti.length - netPieces && f.state.crowd.state === "surge",
@@ -811,11 +833,12 @@ function probe7() {
     const f = frames.fulltime;
     const t = texts(f);
     // Ledger rows draw as fixed-slot segments; reconstruct each
-    // row from its fillText calls at the row's y, ordered by x.
+    // row from its fillText calls at the row's y, ordered by x,
+    // with drawn-dot separators (r=6 arcs) mapped back to " · ".
     const ledger = [342, 416, 490].map((y) => f.ctx.calls
-      .filter((c) => c.m === "fillText" && c.y === y)
+      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 6 && Math.abs(c.y - y) < 1))
       .sort((a, b2) => a.x - b2.x)
-      .map((c) => c.text).join("")).filter((line) => line.length > 0);
+      .map((c) => (c.m === "arc" ? " · " : c.text)).join("")).filter((line) => line.length > 0);
     const badge = (txt) => f.ctx.calls.find((c) => c.m === "fillText" && c.text === txt);
     const rematch = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "R — REMATCH");
     const rematchInk256 = rematch ? parseInt(rematch.font.match(/(\d+)px/)[1], 10) * 0.716 / 5 : 0;
@@ -828,25 +851,34 @@ function probe7() {
     check("P7", "fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed",
       f.state.score[0] === 3 && f.state.score[1] === 2
         && !t.some((x) => /STAMINA|PASS ×|BALANCED|PRESS|COUNTER/.test(x))
-        && ledger[0] === "HAR  #9 (1ST : 49)  ·  #7 (2ND : 21)" && ledger[1] === "FER  #9 (2ND : 45)  ·  #8 (2ND : 18)"
+        && ledger[0] === "HAR  #9 (1ST : 49) · #7 (2ND : 21)" && ledger[1] === "FER  #9 (2ND : 45) · #8 (2ND : 18)"
         && ledger[2] === "GG — HAR #9 POWER SHOT");
     const stats = computeStats(f.state);
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
-      + "·SAVES " + stats.saves[0] + "–" + stats.saves[1]
-      + "·CORNERS " + stats.corners[0] + "–" + stats.corners[1];
+      + " · SAVES " + stats.saves[0] + "–" + stats.saves[1]
+      + " · CORNERS " + stats.corners[0] + "–" + stats.corners[1];
+    // Stats draw as segments around two drawn dots; reconstruct
+    // the row at y=550 the same way as the ledger.
+    const statsRow = f.ctx.calls
+      .filter((c) => (c.m === "fillText" && c.y === 550) || (c.m === "arc" && c.r === 6 && Math.abs(c.y - 550) < 1))
+      .sort((a, b2) => a.x - b2.x)
+      .map((c) => (c.m === "arc" ? " · " : c.text)).join("");
+    const statsDots = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 6 && Math.abs(c.y - 550) < 1).length;
     const motmLine = t.find((x) => x.startsWith("MOTM "));
-    const statsCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === statsLine);
-    const statsCap256 = statsCall ? parseInt(statsCall.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
-    check("P7", "fulltime: one-line stats from sim state (no POSS) + MOTM is top scorer (HAR #9, 2 goals)",
-      t.includes(statsLine) && motmLine === "MOTM HAR #9 — 2 GOALS"
-        && !t.some((x) => x.includes("POSS")) && statsCap256 >= 7,
-      statsLine + " | " + (motmLine || "no MOTM") + " statsCap256=" + statsCap256.toFixed(1));
+    const statsCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("SHOTS "));
+    const statsFont = statsCall ? parseInt(statsCall.font.match(/(\d+)px/)[1], 10) : 0;
+    const statsCap256 = statsFont * 0.716 * 160 / 720;
+    check("P7", "fulltime: one-line stats from sim state at 52px with drawn-dot separators (no POSS) + MOTM is top scorer (HAR #9, 2 goals)",
+      statsRow === statsLine && statsDots === 2 && statsFont >= 52
+        && motmLine === "MOTM HAR #9 — 2 GOALS"
+        && !t.some((x) => x.includes("POSS")) && statsCap256 >= 7.5,
+      statsRow + " | " + (motmLine || "no MOTM") + " statsFont=" + statsFont + " statsCap256=" + statsCap256.toFixed(1));
     const ledgerInk = [342, 416, 490].map((y) => {
       const c = f.ctx.calls.find((x) => x.m === "fillText" && x.y === y);
       return c ? parseInt(c.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
     });
-    check("P7", "fulltime: ledger rows >=6px cap ink @256 (parenthesised stamps)",
-      ledgerInk.every((v) => v >= 6), "ink=" + ledgerInk.map((v) => v.toFixed(1)).join(","));
+    check("P7", "fulltime: ledger rows >=8px cap ink @256 (drawn-dot separator buys the 58px step; parenthesised stamps)",
+      ledgerInk.every((v) => v >= 8), "ink=" + ledgerInk.map((v) => v.toFixed(1)).join(","));
   }
   {
     const area = (PITCH.w * PITCH.h) / (1280 * 720);
@@ -1016,9 +1048,9 @@ function probe9() {
       ink256(fontPx(ftBadge)) >= 10 && ink256(fontPx(ftBadge2)) >= 10,
       "placedFont=" + fontPx(ftBadge) + "px powerFont=" + fontPx(ftBadge2) + "px ink@256=" + ink256(fontPx(ftBadge)).toFixed(1) + "px");
     const ledger = [342, 416, 490].map((y) => frames.fulltime.ctx.calls
-      .filter((c) => c.m === "fillText" && c.y === y)
+      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 6 && Math.abs(c.y - y) < 1))
       .sort((a, b2) => a.x - b2.x)
-      .map((c) => c.text).join("")).filter((line) => line.length > 0);
+      .map((c) => (c.m === "arc" ? " · " : c.text)).join("")).filter((line) => line.length > 0);
     const ledgerCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.y === 342);
     check("P9", "FT ledger cut to 3 grouped lines (ink reported)", ledger.length === 3,
       "lines=" + ledger.length + " font=" + fontPx(ledgerCall) + "px ink@256=" + ink256(fontPx(ledgerCall)).toFixed(1) + "px");
@@ -1102,23 +1134,48 @@ function probe9() {
     check("P9", "cover apron free of route telemetry text",
       !coverTexts.some((x) => /FORK|err |FINISHES|2\.06/.test(x)),
       "coverTexts=" + coverTexts.length);
-    const weatherAll = ["cover", "shape", "goal"].every((n) => texts(frames[n]).includes("RAIN · WET PITCH"));
+    const weatherAll = ["cover", "shape", "goal"].every((n) => {
+      const tt = texts(frames[n]);
+      const dot = frames[n].ctx.calls.some((c) => c.m === "arc" && c.r === 6 && c.x > 16 && c.x < 360 && c.y > 6 && c.y < 54);
+      return tt.includes("RAIN") && tt.includes("WET PITCH") && dot;
+    });
+    const wxCall = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "RAIN");
     const streaks = frames.cover.ctx.calls.filter((c) => c.m === "stroke" && c.stroke === "rgba(191,227,255,0.34)");
     const puddles = frames.cover.ctx.calls.filter((c) => c.m === "ellipse");
-    check("P9", "weather reads on judged frames (chip + rain streaks + wet-pitch puddles)",
-      weatherAll && streaks.length >= 1 && puddles.length >= 6,
-      "chipAll=" + weatherAll + " streakStrokes=" + streaks.length + " puddles=" + puddles.length);
+    check("P9", "weather reads on judged frames (44px chip segments + drawn dot + rain streaks + wet-pitch puddles)",
+      weatherAll && fontPx(wxCall) >= 44 && ink256(fontPx(wxCall)) >= 6.3 && streaks.length >= 1 && puddles.length >= 6,
+      "chipAll=" + weatherAll + " wxFont=" + fontPx(wxCall) + " wxInk@256=" + ink256(fontPx(wxCall)).toFixed(1)
+        + " streakStrokes=" + streaks.length + " puddles=" + puddles.length);
     const sub = frames.goal.ctx.calls.find((c) => c.m === "fillText" && c.text.includes("HAR #7"));
     check("P9", "goal subtitle ink >= 6px at 256", ink256(fontPx(sub)) >= 6,
       "font=" + fontPx(sub) + "px ink@256=" + ink256(fontPx(sub)).toFixed(1) + "px");
     const statsCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("SHOTS "));
     const motmCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("MOTM "));
-    check("P9", "FT stats + MOTM lines present at >=5.5px ink @256",
-      ink256(fontPx(statsCall)) >= 5.5 && ink256(fontPx(motmCall)) >= 5.5,
-      "statsFont=" + fontPx(statsCall) + " motmFont=" + fontPx(motmCall));
+    check("P9", "FT stats line at >=6.5px ink @256 (52px drawn-dot row) + MOTM present at >=5.5px",
+      ink256(fontPx(statsCall)) >= 6.5 && ink256(fontPx(motmCall)) >= 5.5,
+      "statsFont=" + fontPx(statsCall) + " statsInk@256=" + ink256(fontPx(statsCall)).toFixed(1) + " motmFont=" + fontPx(motmCall));
     const rematch = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text === "R — REMATCH");
     check("P9", "REMATCH ink >= 6.5px at 256", ink256(fontPx(rematch)) >= 6.5,
       "font=" + fontPx(rematch) + "px ink@256=" + ink256(fontPx(rematch)).toFixed(1) + "px");
+    // Micro-glyph class: every judged separator is drawn
+    // geometry (dot r=6 arcs, 9px-stroke chevron); no judged
+    // frame may carry a text middot or arrow glyph, which
+    // collapse into hyphens at 256x160.
+    const subSeg = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "FIRST TO 3");
+    const subDot = frames.cover.ctx.calls.some((c) => c.m === "arc" && c.r === 6 && c.x > 600 && c.x < 680 && c.y > 130 && c.y < 155);
+    const chevIdx = frames.goal.ctx.calls.findIndex((c, i, arr) => c.m === "moveTo"
+      && arr[i + 1] && arr[i + 1].m === "lineTo"
+      && arr[i + 2] && arr[i + 2].m === "lineTo"
+      && arr[i + 3] && arr[i + 3].m === "stroke" && arr[i + 3].lw === 9);
+    const chevInk256 = chevIdx >= 0
+      ? (Math.abs(frames.goal.ctx.calls[chevIdx + 2].y - frames.goal.ctx.calls[chevIdx].y) + 9) / 5
+      : 0;
+    const middotFree = ["cover", "shape", "goal", "fulltime"].every((n) =>
+      !texts(frames[n]).some((x) => x.includes("·") || x.includes("→")));
+    check("P9", "micro-glyphs drawn, not typed: subtitle 50px + dot, chevron ink >=5px@256, zero text middots/arrows on judged frames",
+      fontPx(subSeg) >= 50 && ink256(fontPx(subSeg)) >= 7 && subDot && chevInk256 >= 5 && middotFree,
+      "subFont=" + fontPx(subSeg) + " subInk@256=" + ink256(fontPx(subSeg)).toFixed(1)
+        + " subDot=" + subDot + " chevInk@256=" + chevInk256.toFixed(1) + " middotFree=" + middotFree);
   }
 }
 
