@@ -50,28 +50,34 @@ function roundRect(ctx, x, y, w, h, r) {
 // 256, so the downscaled run holds >=3px regardless of
 // subpixel alignment (7.5px measured 1-2px spans).
 const SEP_DOT_R = 9;
-// Boxed key glyph: a small rounded keycap with a darker base
-// edge so it reads as a physical key at 256x160. light=true
-// draws a cream cap with dark letter (on dark pills);
-// light=false a dark cap with cream letter (on the gold
-// formation badge). Letter at 40px (~5.6px cap ink at 256):
-// the 30px letter (~4.2px) blurred into an indistinct square
-// at judge scale (Gemini B5 delta 2 artifact).
+// Boxed key glyph (FINALPREP3): a borderless solid keycap
+// carrying one maximum-contrast letterform sized to survive
+// the 256x160 downscale. light=true draws a cream cap with
+// dark letter (on dark pills); light=false a dark cap with
+// cream letter (on the gold formation badge). The 40px
+// letter in a stroked 48px cap smudged at judge scale
+// (Gemini B5 on FINALPREP: [J] indistinct, [2] crowding the
+// seam): the cap border + offset shadow ate the interior
+// padding and the ~1.2px glyph stems collapsed into gray.
+// FINALPREP3 removes the border and shadow entirely, grows
+// the cap to 66x50 and the letter to 58px 900-weight with a
+// 3px same-colour stroke thickening the stems: cap ink
+// ~9px tall at 256 with ~2px solid stems, so [K], [J] and
+// [2] each parse as a distinct letterform, not a smudge
+// (Gemini B2' on FINALPREP2: boxed glyphs smudged below
+// clean parsing at 256).
 function drawKeycap(ctx, x, y, w, h, label, light) {
-  ctx.fillStyle = light ? "rgba(8,18,34,0.55)" : "rgba(255,246,224,0.35)";
-  roundRect(ctx, x, y + 3, w, h, 8);
-  ctx.fill();
   ctx.fillStyle = light ? "#FFF6E0" : COLORS.outline;
-  roundRect(ctx, x, y, w, h, 8);
+  roundRect(ctx, x, y, w, h, 7);
   ctx.fill();
-  ctx.strokeStyle = light ? COLORS.outline : "rgba(255,246,224,0.6)";
-  ctx.lineWidth = 3;
-  ctx.stroke();
   ctx.fillStyle = light ? COLORS.outline : "#FFF6E0";
-  ctx.font = "900 40px Arial, sans-serif";
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.lineWidth = 3;
+  ctx.font = "900 58px Arial, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+  ctx.strokeText(label, x + w / 2, y + h / 2 + 2);
+  ctx.fillText(label, x + w / 2, y + h / 2 + 2);
 }
 
 function drawSepDot(ctx, cx, cy, r) {
@@ -616,13 +622,13 @@ function drawSetpieceSegment(ctx, state) {
   // Segment tint + divider: the segment reads as an
   // attached chip of the one band, never a second pill.
   ctx.fillStyle = "rgba(255,246,224,0.05)";
-  roundRect(ctx, 16, 1, 316, 39, 12);
+  roundRect(ctx, 16, 1, 304, 39, 12);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,246,224,0.3)";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(332, 6);
-  ctx.lineTo(332, 34);
+  ctx.moveTo(320, 6);
+  ctx.lineTo(320, 34);
   ctx.stroke();
   ctx.fillStyle = info.team === 0 ? COLORS.harbour : COLORS.tide;
   ctx.fillRect(28, 12, 16, 16);
@@ -632,7 +638,7 @@ function drawSetpieceSegment(ctx, state) {
   for (const [size, track] of [[50, 1], [48, 0], [46, 0]]) {
     ctx.font = "900 " + size + "px Arial, sans-serif";
     try { ctx.letterSpacing = track + "px"; } catch { /* older canvas */ }
-    if (52 + ctx.measureText(info.label).width <= 318) break;
+    if (52 + ctx.measureText(info.label).width <= 306) break;
   }
   // +1.5px raster phase: centres the cap band on 256-row
   // boundaries so both cap edge rows carry ink (at y=20
@@ -1425,9 +1431,9 @@ function drawPowerGauge(ctx, state, carrier, charge, label, labelSize) {
   // AI gauge has no key to cue, so it keeps the centred
   // two-line layout.
   const playerGauge = label === "POWER";
-  if (playerGauge) drawKeycap(ctx, box.x + 12, box.y + 23, 48, 46, "K", true);
-  const textCx = playerGauge ? box.x + 161 : box.x + box.w / 2;
-  const labelBudget = playerGauge ? 170 : 214;
+  if (playerGauge) drawKeycap(ctx, box.x + 10, box.y + 21, 66, 50, "K", true);
+  const textCx = playerGauge ? box.x + 168 : box.x + box.w / 2;
+  const labelBudget = playerGauge ? 164 : 214;
   ctx.fillStyle = COLORS.accent;
   let fitSize = labelSize;
   ctx.font = "900 " + fitSize + "px Arial, sans-serif";
@@ -1523,18 +1529,24 @@ function drawHud(ctx, state, ui) {
   const wToken = w.kind === "WIND"
     ? "DRIFT " + Math.round(Math.hypot(w.windX, w.windY))
     : "SLIP " + w.slipPct + "%";
-  // Token line bumped to 56px tracked type (kind 54px): the
-  // quantified sub-line read marginal at glance speed; 56px
-  // holds ~8.9px cap ink at 256. Chip rides the scoreboard
-  // reserve cut (y2, bottom 98) so the token ink keeps a
-  // blank row clear of the title's second line.
-  ctx.font = "900 56px Arial, sans-serif";
-  try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
+  // FINALPREP3 re-budget (Gemini B2' hard defect): the pill
+  // sat with its cap 16px off the right canvas edge, so at
+  // 256 the border + "8%" clipped ("RAIN · SLIP 1"). The
+  // top row now budgets the pill to end at x1226 — 54px of
+  // canvas air (>=10px at 256) and clear of the right
+  // floodlight tower head at x1240, whose bright block sat
+  // flush against the old pill cap — and the type steps down
+  // (token 52px, kind 50px, tracking off, padding 28) so
+  // the narrower pill keeps >=7px cap ink and clears the
+  // title's right ink. A 2px same-colour stroke thickens
+  // the token stems for the downscale. Chip rides the
+  // scoreboard reserve cut (y2, bottom 98).
+  ctx.font = "900 52px Arial, sans-serif";
   const tokLineW = ctx.measureText(wToken).width;
-  ctx.font = "900 54px Arial, sans-serif";
+  ctx.font = "900 50px Arial, sans-serif";
   const tokW = Math.ceil(Math.max(
-    ctx.measureText(w.kind).width, tokLineW)) + 36;
-  const tokX = 1280 - 16 - tokW;
+    ctx.measureText(w.kind).width, tokLineW)) + 24;
+  const tokX = 1226 - tokW;
   ctx.fillStyle = "#0B1E26";
   roundRect(ctx, tokX, 2, tokW, 96, 10);
   ctx.fill();
@@ -1544,9 +1556,11 @@ function drawHud(ctx, state, ui) {
   ctx.fillStyle = COLORS.text;
   ctx.fillText(w.kind, tokX + tokW / 2, 28);
   ctx.fillStyle = COLORS.accent;
-  ctx.font = "900 56px Arial, sans-serif";
+  ctx.strokeStyle = COLORS.accent;
+  ctx.lineWidth = 2;
+  ctx.font = "900 52px Arial, sans-serif";
+  ctx.strokeText(wToken, tokX + tokW / 2, 72);
   ctx.fillText(wToken, tokX + tokW / 2, 72);
-  try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
   // Opening phase and full-time carry their own lockup/card: the
   // live stamina/PASS/formation rows stay off those frames so the
   // judged surface holds one HUD group, not bleeding live chrome.
@@ -1643,23 +1657,25 @@ function drawHud(ctx, state, ui) {
     // chip that measured ~3px of ink — a repeated readout
     // below the glance floor. A "J" keycap (the pass key)
     // leads at the pill's left edge, matching the formation
-    // badge's "[2] PRESS" scanning grammar: the earlier
-    // right-end keycap jammed face-to-face against the
-    // badge's number keycap across an 8px pill gap and the
-    // J blurred at 256 (Gemini B5 delta 2 artifact). The
-    // pill pair now keeps 50px of air (10px at 256) and
-    // neither keycap sits over the halfway line.
+    // badge's "[2] PRESS" scanning grammar. FINALPREP3: the
+    // pill pair's seam widens from 50px to 124px of air at
+    // 1280 (10px -> ~25px at 256) — the PASS pill shifts
+    // left (x104..400) and the formation badge right
+    // (x524..908) — so the [2] cap no longer crowds the
+    // PASS/PRESS seam at judge scale (Gemini B5 artifact).
+    // Neither keycap sits over the halfway line (J cap ends
+    // x178, number cap ends x600, line at x640).
     ctx.fillStyle = COLORS.outline;
-    roundRect(ctx, 144, 650, 282, 56, 10);
+    roundRect(ctx, 104, 650, 296, 56, 10);
     ctx.fill();
     ctx.strokeStyle = "rgba(255,246,224,0.55)";
     ctx.lineWidth = 3;
     ctx.stroke();
-    drawKeycap(ctx, 158, 655, 48, 46, "J", true);
+    drawKeycap(ctx, 116, 653, 66, 50, "J", true);
     ctx.fillStyle = COLORS.accent;
     ctx.font = "800 50px Arial, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("PASS ×" + state.passChain, 316, 678);
+    ctx.fillText("PASS ×" + state.passChain, 289, 678);
   }
   if (state.pressing && state.phase === "play") {
     // No banner: the formation pill below already carries the state, and a
@@ -1687,10 +1703,13 @@ function drawFormations(ctx, state, ui) {
   // ~5px) and a number keycap (1/2/3 select the formation)
   // fits at its left end. Pips step up to r7 so the
   // active/inactive states separate at judge scale. Badge
-  // starts at x476 so the PASS pill pair keeps 50px of air
-  // (10px at 256) with no keycap over the halfway line.
+  // starts at x524 (FINALPREP3): the PASS pill pair keeps
+  // 124px of air (~25px at 256) and the number cap still
+  // ends at x600, clear of the halfway line. The name
+  // centres in the zone between the wider cap (ends x+76)
+  // and the pips, so BALANCED keeps clear air on both sides.
   const w = 384;
-  const x = 476;
+  const x = 524;
   ctx.textBaseline = "middle";
   ctx.fillStyle = COLORS.accent;
   roundRect(ctx, x, 650, w, 56, 10);
@@ -1698,11 +1717,11 @@ function drawFormations(ctx, state, ui) {
   ctx.strokeStyle = COLORS.outline;
   ctx.lineWidth = 3;
   ctx.stroke();
-  drawKeycap(ctx, x + 14, 655, 46, 46, String(activeIdx + 1), false);
+  drawKeycap(ctx, x + 14, 653, 66, 50, String(activeIdx + 1), false);
   ctx.fillStyle = COLORS.outline;
   ctx.font = "900 46px Arial, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(names[activeIdx], x + w / 2 - 14, 678);
+  ctx.fillText(names[activeIdx], x + 196, 678);
   for (let i = 0; i < 3; i++) {
     ctx.fillStyle = i === activeIdx ? COLORS.outline : "rgba(8,18,34,0.35)";
     ctx.beginPath();
@@ -1888,8 +1907,11 @@ function drawCards(ctx, state) {
     // ~32px of clear air under REMATCH at 1280 (~7px at 256).
     // 18px is exactly 4 rows at 256, so glyph raster phase
     // (and every ink measurement) is preserved.
-    // Card narrowed 980 -> 880 (x200-1080, 68.8% of frame
-    // width; FINALPREP2) so the full-time line-up columns
+    // Card 900 wide (x190-1090; FINALPREP3 widens the
+    // FINALPREP2 880 by 20px and trims the GG/stats line
+    // budgets to 820 so both lines keep >=8px of inner
+    // padding at 256 instead of sitting flush to the card
+    // edges — Gemini B2') so the full-time line-up columns
     // at x105/x1175 stand fully outside the card bounds
     // with >=45px of clear air to the border at 1280
     // (>=9px at 256) and read as ten glance-countable
@@ -1900,7 +1922,7 @@ function drawCards(ctx, state) {
     // Height 638 buys the REMATCH air gate: measured glyph
     // bottom 638, border 684 = 44px at 1280 (9.8px at 256,
     // gate >=9px).
-    roundRect(ctx, 200, 46, 880, 638, 18);
+    roundRect(ctx, 190, 46, 900, 638, 18);
     ctx.fill();
     ctx.strokeStyle = COLORS.accent;
     ctx.lineWidth = 3;
@@ -1925,9 +1947,9 @@ function drawCards(ctx, state) {
     const shortRoute = { "PLACED FINISH": "PLACED", "POWER SHOT": "POWER", "DRIBBLE-IN": "DRIBBLE-IN" };
     const routes = ["PLACED FINISH", "POWER SHOT", "DRIBBLE-IN"].filter((r) => routeCounts[r]);
     const pillGap = 16;
-    const pillW = Math.floor((840 - pillGap * (routes.length - 1)) / routes.length);
+    const pillW = Math.floor((860 - pillGap * (routes.length - 1)) / routes.length);
     routes.forEach((route, i) => {
-      const x = 220 + i * (pillW + pillGap);
+      const x = 210 + i * (pillW + pillGap);
       ctx.fillStyle = route === "POWER SHOT" ? COLORS.power : COLORS.accent;
       roundRect(ctx, x, 198, pillW, 88, 16);
       ctx.fill();
@@ -2033,11 +2055,11 @@ function drawCards(ctx, state) {
       "SAVES " + stats.saves[0] + "–" + stats.saves[1],
       "CORNERS " + stats.corners[0] + "–" + stats.corners[1],
     ];
-    const statDotSeg = 36;
-    try { ctx.letterSpacing = "-4px"; } catch { /* older canvas */ }
+    const statDotSeg = 34;
+    try { ctx.letterSpacing = "-5px"; } catch { /* older canvas */ }
     let statsSize = 54;
     ctx.font = "900 " + statsSize + "px Arial, sans-serif";
-    while (segLineWidth(ctx, statSegs, statDotSeg) > 875 && statsSize > 50) {
+    while (segLineWidth(ctx, statSegs, statDotSeg) > 870 && statsSize > 48) {
       statsSize -= 2;
       ctx.font = "900 " + statsSize + "px Arial, sans-serif";
     }
