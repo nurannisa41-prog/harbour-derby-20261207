@@ -862,8 +862,8 @@ function probe7() {
     const t = texts(f);
     // FINALPREP7 nine-row card: score title (y112), decider +
     // winners subtitle (y176), one ledger row per team
-    // (y262/344), GG callout (y428), stats chips (y458-568),
-    // FINISH row (y602), MOTM (y659), REMATCH (y702).
+    // (y262/344), GG callout (y412), stats chips (y440-550),
+    // FINISH row (y580), MOTM (y630), REMATCH (y680).
     // Reconstruct each text row
     // from its fillText calls at the row's y, ordered by x,
     // with drawn-dot separators (r=9 arcs) mapped to " · ".
@@ -889,7 +889,7 @@ function probe7() {
         : "DECIDED IN REGULATION",
     };
     const rows = {
-      subtitle: rowText(176), har: rowText(262), fer: rowText(344), gg: rowText(428),
+      subtitle: rowText(176), har: rowText(262), fer: rowText(344), gg: rowText(412),
     };
     const routeCounts = { placed: 0, power: 0 };
     for (const s of f.state.scorers) {
@@ -947,7 +947,7 @@ function probe7() {
     // text row's numerals clear 8px of cap ink and every
     // row's mean character width clears 4px, the two halves
     // of the B2'''' glance-parse failure (~3px/char).
-    const rowFonts = [176, 262, 344, 428, 602, 659].map((y) => {
+    const rowFonts = [176, 262, 344, 412, 580, 630].map((y) => {
       const c = f.ctx.calls.find((x) => x.m === "fillText" && x.y === y);
       return fontPx(c);
     });
@@ -960,7 +960,7 @@ function probe7() {
     };
     const charWidths = [
       stubRowWidth(176, 40), stubRowWidth(262, 44), stubRowWidth(344, 44),
-      stubRowWidth(428, 112), stubRowWidth(602, 44), stubRowWidth(659, 0),
+      stubRowWidth(412, 112), stubRowWidth(580, 44), stubRowWidth(630, 0),
     ].map((r) => (r.width - r.dots * r.dotSeg) / 5 / r.chars);
     check("P7", "fulltime: every row >=8px cap ink @256 + mean char width >=4px @256 (B2'''' glance gates)",
       rowFonts.every((px) => inkY(px) >= 8) && charWidths.every((v) => v >= 4),
@@ -970,8 +970,8 @@ function probe7() {
     // >=2.8px@256 and >=8px clear air per side (112px slot,
     // r=9 -> 9.4px geometric air; muse2 gate: right air
     // below 8px fails).
-    const ledgerDot = f.ctx.calls.find((c) => c.m === "arc" && c.r === 9 && Math.abs(c.y - 428) < 1);
-    const ggCalls = f.ctx.calls.filter((c) => c.m === "fillText" && c.y === 428).sort((a, b2) => a.x - b2.x);
+    const ledgerDot = f.ctx.calls.find((c) => c.m === "arc" && c.r === 9 && Math.abs(c.y - 412) < 1);
+    const ggCalls = f.ctx.calls.filter((c) => c.m === "fillText" && c.y === 412).sort((a, b2) => a.x - b2.x);
     const rightCall = ledgerDot ? ggCalls.find((c) => c.x > ledgerDot.x) : null;
     const leftCall = ledgerDot ? [...ggCalls].reverse().find((c) => c.x < ledgerDot.x) : null;
     const leftW = leftCall ? leftCall.text.length * fontPx(leftCall) * 0.55 : 0;
@@ -1162,7 +1162,7 @@ function probe9() {
     check("P9", "FT FINISH row numerals ink >= 8px at 256 y-scale (two route types displayed)",
       inkY(fontPx(ftBadge)) >= 8 && inkY(fontPx(ftBadge2)) >= 8,
       "placedFont=" + fontPx(ftBadge) + "px powerFont=" + fontPx(ftBadge2) + "px ink@256=" + inkY(fontPx(ftBadge)).toFixed(1) + "px");
-    const ftRows = [262, 344, 428];
+    const ftRows = [262, 344, 412];
     const ledger = ftRows.map((y) => frames.fulltime.ctx.calls
       .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 9 && Math.abs(c.y - y) < 1 && (c.fill === COLORS.text || c.fill === COLORS.accent)))
       .sort((a, b2) => a.x - b2.x)
