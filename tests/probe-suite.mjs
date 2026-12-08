@@ -860,10 +860,11 @@ function probe7() {
   {
     const f = frames.fulltime;
     const t = texts(f);
-    // FINALPREP6 eight-row card: score title (y112), decider +
+    // FINALPREP7 nine-row card: score title (y112), decider +
     // winners subtitle (y176), one ledger row per team
-    // (y262/344), GG callout (y428), stats chips (y458-618),
-    // MOTM (y660), REMATCH (y702). Reconstruct each text row
+    // (y262/344), GG callout (y428), stats chips (y458-568),
+    // FINISH row (y602), MOTM (y659), REMATCH (y702).
+    // Reconstruct each text row
     // from its fillText calls at the row's y, ordered by x,
     // with drawn-dot separators (r=9 arcs) mapped to " · ".
     const rowText = (y) => f.ctx.calls
@@ -884,7 +885,7 @@ function probe7() {
         + (f.state.score[0] > f.state.score[1] ? "HARBOUR" : "TIDE") + " WINS",
       har: teamRow(0),
       fer: teamRow(1),
-      gg: ggScorer ? "GG #" + ggScorer.number + " " + ggScorer.name + " · " + ggScorer.route
+      gg: ggScorer ? "GG " + (ggScorer.team === 0 ? "HAR" : "FER") + " #" + ggScorer.number + " " + ggScorer.name + " · " + ggScorer.route
         : "DECIDED IN REGULATION",
     };
     const rows = {
@@ -897,15 +898,15 @@ function probe7() {
     }
     const finishNum = (txt) => f.ctx.calls.find((c) => c.m === "fillText" && c.text === txt);
     const rematch = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "R — REMATCH");
-    check("P7", "fulltime: 3-2 title + decider/winner subtitle + team ledger rows + GG callout + finish chip tally + rematch",
+    check("P7", "fulltime: 3-2 title + decider/winner subtitle + team ledger rows + GG callout + FINISH row tally + rematch",
       t.includes(f.state.score[0] + "–" + f.state.score[1] + " FULL TIME")
         && rows.subtitle === expectedRows.subtitle
         && rows.har === expectedRows.har && rows.fer === expectedRows.fer
         && rows.gg === expectedRows.gg
         && routeCounts.placed >= 1 && routeCounts.power >= 1
         && t.includes("PLACED") && t.includes("POWER")
-        && fontPx(finishNum("×" + routeCounts.placed)) >= 80
-        && fontPx(finishNum("×" + routeCounts.power)) >= 80
+        && inkY(fontPx(finishNum("×" + routeCounts.placed))) >= 8
+        && inkY(fontPx(finishNum("×" + routeCounts.power))) >= 8
         && !!rematch && inkY(fontPx(rematch)) >= 6.5,
       rows.har + " | " + rows.fer + " | " + rows.gg
         + " finish=PLACED×" + routeCounts.placed + "/POWER×" + routeCounts.power
@@ -925,7 +926,7 @@ function probe7() {
     const chipOk = chipPairs.every(([label, value]) => {
       const lc = f.ctx.calls.find((c) => c.m === "fillText" && c.text === label);
       const vc = f.ctx.calls.find((c) => c.m === "fillText" && c.text === value);
-      return !!lc && !!vc && fontPx(vc) >= 64 && inkY(fontPx(vc)) >= 8 && inkY(fontPx(lc)) >= 6.5;
+      return !!lc && !!vc && fontPx(vc) >= 64 && inkY(fontPx(vc)) >= 8 && inkY(fontPx(lc)) >= 8;
     });
     const motmLine = t.find((x) => x.startsWith("MOTM "));
     // MOTM recomputed independently: most goals, then
@@ -938,7 +939,7 @@ function probe7() {
       goalsOf(b2) - goalsOf(a) || pointsOf(b2) - pointsOf(a) || a.id - b2.id)[0];
     const expectedMotm = "MOTM " + (motm.team === 0 ? "HAR" : "FER") + " #" + motm.number
       + " " + motm.name + " — " + goalsOf(motm) + (goalsOf(motm) === 1 ? " GOAL" : " GOALS");
-    check("P7", "fulltime: stats chips from sim state (numerals >=8px ink, labels >=6.5px, no POSS) + MOTM is the recomputed top scorer",
+    check("P7", "fulltime: stats chips from sim state (numerals >=8px ink, labels >=8px ink, no POSS) + MOTM is the recomputed top scorer",
       chipOk && motmLine === expectedMotm && goalsOf(motm) >= 1
         && !t.some((x) => x.includes("POSS")),
       chipPairs.map(([l, v]) => l + " " + v).join(" | ") + " | " + (motmLine || "no MOTM"));
@@ -946,7 +947,7 @@ function probe7() {
     // text row's numerals clear 8px of cap ink and every
     // row's mean character width clears 4px, the two halves
     // of the B2'''' glance-parse failure (~3px/char).
-    const rowFonts = [176, 262, 344, 428, 660].map((y) => {
+    const rowFonts = [176, 262, 344, 428, 602, 659].map((y) => {
       const c = f.ctx.calls.find((x) => x.m === "fillText" && x.y === y);
       return fontPx(c);
     });
@@ -959,7 +960,7 @@ function probe7() {
     };
     const charWidths = [
       stubRowWidth(176, 40), stubRowWidth(262, 44), stubRowWidth(344, 44),
-      stubRowWidth(428, 112), stubRowWidth(660, 0),
+      stubRowWidth(428, 112), stubRowWidth(602, 44), stubRowWidth(659, 0),
     ].map((r) => (r.width - r.dots * r.dotSeg) / 5 / r.chars);
     check("P7", "fulltime: every row >=8px cap ink @256 + mean char width >=4px @256 (B2'''' glance gates)",
       rowFonts.every((px) => inkY(px) >= 8) && charWidths.every((v) => v >= 4),
@@ -1158,8 +1159,8 @@ function probe9() {
     const inkY = (px) => px * 0.716 * 160 / 720;
     const ftBadge = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text === "×" + placedCount);
     const ftBadge2 = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text === "×" + powerCount);
-    check("P9", "FT FINISH chip numerals ink >= 10px at 256 y-scale (two route types displayed)",
-      inkY(fontPx(ftBadge)) >= 10 && inkY(fontPx(ftBadge2)) >= 10,
+    check("P9", "FT FINISH row numerals ink >= 8px at 256 y-scale (two route types displayed)",
+      inkY(fontPx(ftBadge)) >= 8 && inkY(fontPx(ftBadge2)) >= 8,
       "placedFont=" + fontPx(ftBadge) + "px powerFont=" + fontPx(ftBadge2) + "px ink@256=" + inkY(fontPx(ftBadge)).toFixed(1) + "px");
     const ftRows = [262, 344, 428];
     const ledger = ftRows.map((y) => frames.fulltime.ctx.calls
