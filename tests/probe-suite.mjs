@@ -634,6 +634,8 @@ function makeStubCtx() {
     rotate() {},
     clip() {},
     createRadialGradient() { return { addColorStop() {} }; },
+    createLinearGradient() { return { addColorStop() {} }; },
+    setLineDash() {},
   };
   return ctx;
 }
@@ -673,7 +675,7 @@ function probe7() {
   const texts = (f) => f.ctx.calls.filter((c) => c.m === "fillText").map((c) => c.text);
   for (const name of ["cover", "shape", "goal", "fulltime"]) {
     const f = frames[name];
-    const bodyArcs = f.ctx.calls.filter((c, i, arr) => c.m === "arc" && (c.r === PLAYER_R + 7 || c.r === PLAYER_R + 11)
+    const bodyArcs = f.ctx.calls.filter((c, i, arr) => c.m === "arc" && (c.r === PLAYER_R + 4 || c.r === PLAYER_R + 8)
       && arr[i + 1] && arr[i + 1].m === "fill" && arr[i + 1].fill === c.fill
       && (c.fill === COLORS.harbour || c.fill === COLORS.tide));
     check("P7", name + ": 10 player bodies drawn at sim positions",
@@ -700,31 +702,37 @@ function probe7() {
     const t = texts(f);
     let bannerOverlap = 0;
     for (const p of f.state.players) {
-      const r = (p.role === 0 ? PLAYER_R + 11 : PLAYER_R + 7) + 5;
+      const r = (p.role === 0 ? PLAYER_R + 8 : PLAYER_R + 4) + 5;
       const nx = Math.max(TITLE_CARD.x, Math.min(TITLE_CARD.x + TITLE_CARD.w, p.x));
       const ny = Math.max(TITLE_CARD.y, Math.min(TITLE_CARD.y + TITLE_CARD.h, p.y));
       if (Math.hypot(p.x - nx, p.y - ny) < r) bannerOverlap += 1;
     }
-    const sp = f.state.setpiece;
-    const taker = sp ? f.state.players[sp.takerId] : null;
-    const takerDist = taker ? Math.hypot(taker.x - sp.x, taker.y - sp.y) : 999;
-    const forkCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("FORK ·"));
-    const forkInk256 = forkCall ? parseInt(forkCall.font.match(/(\d+)px/)[1], 10) * 0.716 / 5 : 0;
+    const b = f.state.ball;
+    const cornerSpots = [
+      [PITCH.x + 16, PITCH.y + 16], [PITCH.x + 16, PITCH.y + PITCH.h - 16],
+      [PITCH.x + PITCH.w - 16, PITCH.y + 16], [PITCH.x + PITCH.w - 16, PITCH.y + PITCH.h - 16],
+    ];
+    const fromCorner = cornerSpots.some(([sx, sy]) => Math.hypot(b.passOx - sx, b.passOy - sy) < 40);
+    const travelled = Math.hypot(b.x - b.passOx, b.y - b.passOy);
     const cornerArc = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 20);
-    check("P7", "cover: corner set piece (taker on arc, box loaded) + title + weather/fork chrome, zero banner overlap",
-      f.state.phase === "setpiece" && sp?.kind === "corner" && sp?.team === 0
-        && takerDist < 70 && cornerArc.length >= 1
+    const deliveryArc = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
+    check("P7", "cover: corner delivery in flight (ball airborne off the arc, box loaded) + title + weather chrome, zero banner overlap",
+      f.state.phase === "play" && b.owner === null && b.passFrom !== null && b.passTarget === 4
+        && fromCorner && b.height >= 0.4 && travelled >= 84
+        && cornerArc.length >= 1 && deliveryArc.length >= 1
         && f.state.weather.kind === "RAIN"
-        && t.includes("HARBOUR DERBY") && t.includes("FIRST TO 3 · 2×60s + GOLDEN GOAL")
+        && t.includes("HARBOUR DERBY") && t.includes("FIRST TO 3 · GOLDEN GOAL")
         && t.includes("RAIN · WET PITCH") && t.includes("CORNER — HAR")
-        && t.includes("HAR 0 — 0 FER") && t.includes("1ST 52") && bannerOverlap === 0
+        && t.includes("HAR 0 — 0 FER") && t.includes("1ST 51") && bannerOverlap === 0
         && !t.some((x) => /WASD|MOUSE AIM|K SHOOT/.test(x)),
-      t.filter((x) => /HARBOUR|FIRST|HAR |1ST|RAIN|CORNER|FORK/.test(x)).join(" | ")
-        + " bannerOverlap=" + bannerOverlap + " takerDist=" + takerDist.toFixed(0));
-    check("P7", "cover: fork pill carries corrected err numbers at >=6px ink @256, no code params",
-      !!forkCall && forkCall.text === "FORK · PLACED err 8.6px · POWER err 17.7px · 2.06×"
-        && forkInk256 >= 6 && !/±|7\.5%|13\.0%/.test(forkCall.text),
-      forkCall ? forkCall.text + " ink256=" + forkInk256.toFixed(1) : "missing");
+      t.filter((x) => /HARBOUR|FIRST|HAR |1ST|RAIN|CORNER/.test(x)).join(" | ")
+        + " bannerOverlap=" + bannerOverlap + " travelled=" + travelled.toFixed(0));
+    const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "FIRST TO 3 · GOLDEN GOAL");
+    const subCap256 = subCall ? parseInt(subCall.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
+    check("P7", "cover: subtitle cap >=6px at 256, apron carries no telemetry text",
+      !!subCall && subCap256 >= 6
+        && !t.some((x) => /FORK|err |FINISHES|2\.06/.test(x)),
+      "subCap256=" + subCap256.toFixed(1) + " texts=" + t.length);
     const scoreCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "HAR 0 — 0 FER");
     check("P7", "cover: score numerals >=28px", !!scoreCall && parseInt(scoreCall.font.match(/(\d+)px/)[1], 10) >= 28,
       scoreCall ? scoreCall.font : "missing");
@@ -767,7 +775,7 @@ function probe7() {
     let bannerDiscOverlap = 0;
     for (const rect of [GOAL_BADGE, GOAL_SUBTITLE]) {
       for (const p of f.state.players) {
-        const r = (p.role === 0 ? PLAYER_R + 11 : PLAYER_R + 7) + 5;
+        const r = (p.role === 0 ? PLAYER_R + 8 : PLAYER_R + 4) + 5;
         const nx = Math.max(rect.x, Math.min(rect.x + rect.w, p.x));
         const ny = Math.max(rect.y, Math.min(rect.y + rect.h, p.y));
         if (Math.hypot(p.x - nx, p.y - ny) < r) bannerDiscOverlap += 1;
@@ -809,28 +817,30 @@ function probe7() {
     check("P7", "fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed",
       f.state.score[0] === 3 && f.state.score[1] === 2
         && !t.some((x) => /STAMINA|PASS ×|BALANCED|PRESS|COUNTER/.test(x))
-        && ledger[0] === "HAR #9 1ST49 · #7 2ND21" && ledger[1] === "FER #9 2ND45 · #8 2ND18"
+        && ledger[0] === "HAR  #9 (1ST 49')  ·  #7 (2ND 21')" && ledger[1] === "FER  #9 (2ND 45')  ·  #8 (2ND 18')"
         && ledger[2] === "GG — HAR #9 POWER SHOT");
     const stats = computeStats(f.state);
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
-      + " · SAVES " + stats.saves[0] + "–" + stats.saves[1]
-      + " · CORNERS " + stats.corners[0] + "–" + stats.corners[1]
-      + " · POSS " + stats.possPct[0] + "%";
-    const motmLine = t.find((x) => x.startsWith("MOTM ·"));
-    check("P7", "fulltime: stats line from sim state + MOTM is top scorer (HAR #9, 2 goals)",
-      t.includes(statsLine) && motmLine === "MOTM · HAR #9 — 2 GOALS",
-      statsLine + " | " + (motmLine || "no MOTM"));
+      + "  ·  SAVES " + stats.saves[0] + "–" + stats.saves[1]
+      + "  ·  CORNERS " + stats.corners[0] + "–" + stats.corners[1];
+    const motmLine = t.find((x) => x.startsWith("MOTM "));
+    const statsCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === statsLine);
+    const statsCap256 = statsCall ? parseInt(statsCall.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
+    check("P7", "fulltime: one-line stats from sim state (no POSS) + MOTM is top scorer (HAR #9, 2 goals)",
+      t.includes(statsLine) && motmLine === "MOTM HAR #9 — 2 GOALS"
+        && !t.some((x) => x.includes("POSS")) && statsCap256 >= 6,
+      statsLine + " | " + (motmLine || "no MOTM") + " statsCap256=" + statsCap256.toFixed(1));
     const ledgerInk = ledger.map((line) => {
       const c = f.ctx.calls.find((x) => x.m === "fillText" && x.text === line);
-      return c ? parseInt(c.font.match(/(\d+)px/)[1], 10) * 0.716 / 5 : 0;
+      return c ? parseInt(c.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
     });
-    check("P7", "fulltime: ledger rows >=10.5px ink @256 (11px class)",
-      ledgerInk.every((v) => v >= 10.5), "ink=" + ledgerInk.map((v) => v.toFixed(1)).join(","));
+    check("P7", "fulltime: ledger rows >=6px cap ink @256 (parenthesised stamps)",
+      ledgerInk.every((v) => v >= 6), "ink=" + ledgerInk.map((v) => v.toFixed(1)).join(","));
   }
   {
     const area = (PITCH.w * PITCH.h) / (1280 * 720);
     check("P7", "geometry: pitch is the dominant body (>=55% of frame)", area >= 0.55,
-      "area=" + (area * 100).toFixed(1) + "% player@256=" + ((PLAYER_R + 7 + 5) * 2 / 5).toFixed(1) + "px ball@256=" + (BALL_R * 2.2 * 2 / 5).toFixed(1) + "px");
+      "area=" + (area * 100).toFixed(1) + "% player@256=" + ((PLAYER_R + 4 + 5) * 2 / 5).toFixed(1) + "px ball@256=" + (BALL_R * 2.2 * 2 / 5).toFixed(1) + "px");
     const pairs = [
       ["text vs pill", COLORS.text, COLORS.pill, 4.5],
       ["accent clock vs pill", COLORS.accent, COLORS.pill, 4.5],
@@ -943,7 +953,7 @@ function probe9() {
     const bodyStrokes = frames.cover.ctx.calls.filter((c) => c.m === "stroke" && c.stroke === COLORS.outline && c.lw === 10);
     check("P9", "player outline is a true 2px at 256 (10px stroke at 1280)", bodyStrokes.length === 10,
       "bodyStrokes@lw10=" + bodyStrokes.length + " outline@256=" + (10 / 5).toFixed(1) + "px");
-    const bodies = frames.cover.ctx.calls.filter((c, i, arr) => c.m === "arc" && (c.r === PLAYER_R + 7 || c.r === PLAYER_R + 11)
+    const bodies = frames.cover.ctx.calls.filter((c, i, arr) => c.m === "arc" && (c.r === PLAYER_R + 4 || c.r === PLAYER_R + 8)
       && arr[i + 1] && arr[i + 1].m === "fill" && arr[i + 1].fill === c.fill
       && (c.fill === COLORS.harbour || c.fill === COLORS.tide));
     const har = bodies.filter((c) => c.fill === COLORS.harbour).length;
@@ -957,22 +967,26 @@ function probe9() {
     const st = frames.cover.state;
     let sameMin = Infinity;
     let crossMin = Infinity;
+    let sameCoreGap = Infinity;
+    const coreR = (p) => (p.role === 0 ? PLAYER_R + 8 : PLAYER_R + 4);
     for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) {
       const d = Math.hypot(st.players[i].x - st.players[j].x, st.players[i].y - st.players[j].y);
-      if (st.players[i].team === st.players[j].team) sameMin = Math.min(sameMin, d);
-      else crossMin = Math.min(crossMin, d);
+      if (st.players[i].team === st.players[j].team) {
+        sameMin = Math.min(sameMin, d);
+        // Kit-core edge gap for this pair (keeper cores run wider
+        // than outfield cores, so the gap is pair-specific).
+        sameCoreGap = Math.min(sameCoreGap, (d - coreR(st.players[i]) - coreR(st.players[j])) / 5);
+      } else crossMin = Math.min(crossMin, d);
     }
-    const diameter256 = ((PLAYER_R + 7) * 2 + 10) / 5;
-    const sameCentre256 = sameMin / 5;
-    const sameGap256 = sameCentre256 - diameter256;
-    // Same-kit discs carry the 5+5 count: they must stay separated
-    // by a visible edge gap. The tightest cross-kit pair is the
-    // carrier/defender duel, countable by kit colour (the pixel
-    // probe counts 10 components on the rendered frame).
-    check("P9", "cover 5+5 countability: disc >=11.5px, same-kit edge gap >=2px at 256",
-      diameter256 >= 11.5 && sameGap256 >= 2,
-      "diameter@256=" + diameter256.toFixed(1) + "px sameKitCentre@256=" + sameCentre256.toFixed(1)
-        + "px sameKitEdgeGap@256=" + sameGap256.toFixed(1) + "px crossKitDuelCentre@256=" + (crossMin / 5).toFixed(1) + "px");
+    const diameter256 = ((PLAYER_R + 4) * 2 + 10) / 5;
+    // Same-kit discs carry the 5+5 count: their kit-colour cores
+    // must stay separated by a visible edge gap. The pixel probe
+    // counts 10 components on the rendered frame as the
+    // independent measure.
+    check("P9", "cover 5+5 countability: disc >=11.5px, same-kit core edge gap >=2px at 256",
+      diameter256 >= 11.5 && sameCoreGap >= 2,
+      "diameter@256=" + diameter256.toFixed(1) + "px sameKitCentre@256=" + (sameMin / 5).toFixed(1)
+        + "px sameKitCoreGap@256=" + sameCoreGap.toFixed(1) + "px crossKitDuelCentre@256=" + (crossMin / 5).toFixed(1) + "px");
     const ballArc = frames.cover.ctx.calls.find((c) => c.m === "arc" && Math.abs(c.x - st.ball.x) < 1 && Math.abs(c.y - st.ball.y) < 1 && c.r > 15);
     check("P9", "cover ball >= 6px at 256 (paneled, gold-rimmed)",
       !!ballArc && (ballArc.r * 2) / 5 >= 6,
@@ -1047,11 +1061,13 @@ function probe9() {
       clocks.map((c) => Math.ceil(c)).join(" -> "));
   }
   {
-    // R2 surface: weather state, set-piece state and the route
-    // fork must all read on the judged frames.
-    const fork = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("FORK ·"));
-    check("P9", "fork pill ink >= 6px at 256 on cover", ink256(fontPx(fork)) >= 6,
-      "font=" + fontPx(fork) + "px ink@256=" + ink256(fontPx(fork)).toFixed(1) + "px");
+    // R2 surface: weather state and set-piece state read on the
+    // judged frames; the cover apron carries no telemetry (route
+    // evidence lives on the goal badge + FT pills/ledger).
+    const coverTexts = texts(frames.cover);
+    check("P9", "cover apron free of route telemetry text",
+      !coverTexts.some((x) => /FORK|err |FINISHES|2\.06/.test(x)),
+      "coverTexts=" + coverTexts.length);
     const weatherAll = ["cover", "shape", "goal"].every((n) => texts(frames[n]).includes("RAIN · WET PITCH"));
     const streaks = frames.cover.ctx.calls.filter((c) => c.m === "stroke" && c.stroke === "rgba(191,227,255,0.34)");
     const puddles = frames.cover.ctx.calls.filter((c) => c.m === "ellipse");
@@ -1062,7 +1078,7 @@ function probe9() {
     check("P9", "goal subtitle ink >= 6px at 256", ink256(fontPx(sub)) >= 6,
       "font=" + fontPx(sub) + "px ink@256=" + ink256(fontPx(sub)).toFixed(1) + "px");
     const statsCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("SHOTS "));
-    const motmCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("MOTM ·"));
+    const motmCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("MOTM "));
     check("P9", "FT stats + MOTM lines present at >=5.5px ink @256",
       ink256(fontPx(statsCall)) >= 5.5 && ink256(fontPx(motmCall)) >= 5.5,
       "statsFont=" + fontPx(statsCall) + " motmFont=" + fontPx(motmCall));

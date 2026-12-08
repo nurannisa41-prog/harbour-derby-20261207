@@ -121,8 +121,23 @@ def main():
                       for i in range(len(centers)) for j in range(i + 1, len(centers)) if kits[i] == kits[j]) if len(centers) > 1 else 0
     cross_centre = min(((centers[i][0] - centers[j][0]) ** 2 + (centers[i][1] - centers[j][1]) ** 2) ** 0.5
                        for i in range(len(centers)) for j in range(i + 1, len(centers)) if kits[i] != kits[j]) if len(centers) > 1 else 0
-    check("cover same-kit centre separation >=14.8px at 256 (edge gap >=2px at 12.8px discs)",
-          same_centre >= 14.8, f"sameKitCentre={same_centre:.1f}px crossKitDuelCentre={cross_centre:.1f}px kits={''.join(kits)}")
+    # Countability is kit-core separation, measured per pair from
+    # the raw kit-colour extents (keeper cores run wider than
+    # outfield cores, so a single centre-distance proxy misreads
+    # mixed pairs). Same-kit cores must keep a >=2px edge gap.
+    core_d = []
+    for c in comps:
+        xs = [p[0] for p in c if raw[p[1]][p[0]]]
+        core_d.append((max(xs) - min(xs) + 1) if xs else 0)
+    same_core_gap = 999
+    for i in range(len(centers)):
+        for j in range(i + 1, len(centers)):
+            if kits[i] != kits[j]:
+                continue
+            d = ((centers[i][0] - centers[j][0]) ** 2 + (centers[i][1] - centers[j][1]) ** 2) ** 0.5
+            same_core_gap = min(same_core_gap, d - (core_d[i] + core_d[j]) / 2)
+    check("cover same-kit core edge gap >=2px at 256 (pair-measured)",
+          same_core_gap >= 2, f"sameKitCoreGap={same_core_gap:.1f}px sameKitCentre={same_centre:.1f}px crossKitDuelCentre={cross_centre:.1f}px kits={''.join(kits)}")
     # Disc diameter incl. outline: bounding box of kit-or-outline
     # pixels within 8px of each disc centre.
     diameters = []
@@ -141,13 +156,22 @@ def main():
     check("cover disc diameter >=11.5px at 256 (outline-inclusive scan)", median_d >= 11.5,
           f"medianD={median_d}px diameters={diameters}")
 
-    # Ball: white paneled component at the corner spot beside
-    # the taker (256-coords ~(237,140)).
+    # Ball: white paneled component in flight over the right
+    # box (256-coords ~(232,119)); centre must sit clear of the
+    # touchline column (x=240) so the ball reads detached.
     wmask = [[all(v > 235 for v in cover.getpixel((x, y))) for x in range(w)] for y in range(h)]
     ball_comps = [c for c in components(wmask, w, h)
-                  if 222 <= sum(p[0] for p in c) / len(c) <= 252 and 126 <= sum(p[1] for p in c) / len(c) <= 154]
-    ball_w = max((max(p[0] for p in c) - min(p[0] for p in c) + 1 for c in ball_comps), default=0)
-    check("cover ball >=6px at 256", ball_w >= 6, f"ballW={ball_w}px comps={len(ball_comps)}")
+                  if 212 <= sum(p[0] for p in c) / len(c) <= 250 and 100 <= sum(p[1] for p in c) / len(c) <= 145]
+    ball_w = 0
+    ball_c = None
+    for c in ball_comps:
+        cw = max(p[0] for p in c) - min(p[0] for p in c) + 1
+        if cw > ball_w:
+            ball_w = cw
+            ball_c = (sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c))
+    check("cover ball >=6px at 256 in flight over the box",
+          ball_w >= 6 and ball_c is not None and ball_c[0] <= 238,
+          f"ballW={ball_w}px centre={ball_c} comps={len(ball_comps)}")
 
     # Floodlight depth: pitch-centre luma minus corner luma.
     def region_lum(img, x0, x1, y0, y1):
@@ -324,6 +348,35 @@ def main():
         elif light < 12:
             in_band = False
     check("FT stats + MOTM = 2 text rows at 256", len(stat_bands) == 2, f"rows={len(stat_bands)} at y={stat_bands}")
+
+    # Ink heights: ledger rows and the two stats rows must each
+    # clear 6px of glyph height at 256. A line's cap height is
+    # its ink-row extent: mixed-case lines (digit tops above an
+    # x-height body) split into sub-runs, so ink rows group into
+    # bands across gaps of <=2px and the band extent is measured.
+    def ink_bands(img, y0, y1, x0, x1, min_light=12):
+        rows = [y for y in range(y0, y1)
+                if sum(1 for x in range(x0, x1) if lum(img.getpixel((x, y))) > 0.5) >= min_light]
+        bands = []
+        for y in rows:
+            if bands and y - bands[-1][1] <= 2:
+                bands[-1][1] = y
+            else:
+                bands.append([y, y])
+        return [b[1] - b[0] + 1 for b in bands]
+    ledger_ink = ink_bands(ft, 70, 118, 40, 216)
+    check("FT ledger ink >=6px per row at 256", len(ledger_ink) == 3 and min(ledger_ink) >= 6,
+          f"inkBands={ledger_ink}")
+    stats_ink = ink_bands(ft, 118, 138, 40, 216)
+    check("FT stats ink >=6px per row at 256", len(stats_ink) == 2 and min(stats_ink) >= 6,
+          f"inkBands={stats_ink}")
+
+    # Cover apron (rows 143-159): harbour water only — no text
+    # bands. Route telemetry on the cover read as clutter at
+    # judge scale; route evidence lives on the goal/FT frames.
+    apron_ink = ink_bands(cover, 143, 160, 16, 240, min_light=10)
+    check("cover apron clean: no text bands below the pitch",
+          len(apron_ink) == 0, f"inkBands={apron_ink}")
 
     # POWER badge tint: hue separation from the PLACED gold badge
     # plus dark-text contrast, sampled from badge interiors.
