@@ -1165,25 +1165,24 @@ function drawHud(ctx, state, ui) {
   // Full-time card carries the final score: no live HUD bleeds around it.
   if (state.phase === "fulltime") return;
   const cx = 640;
-  // Scoreboard pill compacted to 44px at y2 (top margin
-  // cut 2 rows; ~7 ink rows at 256) so the text-over-pitch
-  // title holds the <=28-row chrome budget with the
-  // scoreboard->title gap at 1 row; 46px type keeps >=7px
-  // cap ink.
+  // Scoreboard pill reserve cut 1 row at 256 (39px at y1,
+  // bottom 40; text centre 20) so the text-over-pitch
+  // title holds the <=28-row chrome budget with 2 rows of
+  // margin (chrome 26); 46px type keeps >=7px cap ink.
   ctx.fillStyle = "#0B1E26";
-  roundRect(ctx, cx - 280, 2, 560, 44, 12);
+  roundRect(ctx, cx - 280, 1, 560, 39, 12);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,246,224,0.35)";
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = COLORS.harbour;
-  ctx.fillRect(cx - 274, 16, 16, 16);
+  ctx.fillRect(cx - 274, 12, 16, 16);
   ctx.fillStyle = COLORS.tide;
-  ctx.fillRect(cx + 260, 16, 16, 16);
+  ctx.fillRect(cx + 260, 12, 16, 16);
   ctx.strokeStyle = "rgba(255,246,224,0.3)";
   ctx.beginPath();
-  ctx.moveTo(cx + 76, 10);
-  ctx.lineTo(cx + 76, 38);
+  ctx.moveTo(cx + 76, 6);
+  ctx.lineTo(cx + 76, 34);
   ctx.stroke();
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
@@ -1202,7 +1201,7 @@ function drawHud(ctx, state, ui) {
     ctx.font = "800 " + scoreSize + "px Arial, sans-serif";
   }
   ctx.fillStyle = COLORS.text;
-  ctx.fillText(scoreText, 548, 24);
+  ctx.fillText(scoreText, 548, 20);
   const clockText = clockLabel(state);
   let clockSize = 46;
   ctx.font = "800 " + clockSize + "px Arial, sans-serif";
@@ -1211,7 +1210,7 @@ function drawHud(ctx, state, ui) {
     ctx.font = "800 " + clockSize + "px Arial, sans-serif";
   }
   ctx.fillStyle = COLORS.accent;
-  ctx.fillText(clockText, 808, 24);
+  ctx.fillText(clockText, 808, 20);
   // Weather token chip, right chrome: the match weather is a
   // sim state (seeded slip% -> skid, wind drift), so it
   // carries a permanent quantified token. Two lines at 50px
@@ -1227,8 +1226,9 @@ function drawHud(ctx, state, ui) {
     : "SLIP " + w.slipPct + "%";
   // Token line bumped to 56px tracked type (kind 54px): the
   // quantified sub-line read marginal at glance speed; 56px
-  // holds ~8.9px cap ink at 256. Chip height 96 keeps its
-  // bottom (104) clear of the title card's second line.
+  // holds ~8.9px cap ink at 256. Chip rides the scoreboard
+  // reserve cut (y2, bottom 98) so the token ink keeps a
+  // blank row clear of the title's second line.
   ctx.font = "900 56px Arial, sans-serif";
   try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
   const tokLineW = ctx.measureText(wToken).width;
@@ -1237,16 +1237,16 @@ function drawHud(ctx, state, ui) {
     ctx.measureText(w.kind).width, tokLineW)) + 36;
   const tokX = 1280 - 16 - tokW;
   ctx.fillStyle = "#0B1E26";
-  roundRect(ctx, tokX, 8, tokW, 96, 10);
+  roundRect(ctx, tokX, 2, tokW, 96, 10);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,246,224,0.35)";
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = COLORS.text;
-  ctx.fillText(w.kind, tokX + tokW / 2, 34);
+  ctx.fillText(w.kind, tokX + tokW / 2, 28);
   ctx.fillStyle = COLORS.accent;
   ctx.font = "900 56px Arial, sans-serif";
-  ctx.fillText(wToken, tokX + tokW / 2, 78);
+  ctx.fillText(wToken, tokX + tokW / 2, 72);
   try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
   // Opening phase and full-time carry their own lockup/card: the
   // live stamina/PASS/formation rows stay off those frames so the
@@ -1459,12 +1459,12 @@ export const GOAL_SUBTITLE = { x: 310, y: 258, w: 660, h: 60 };
 // scope line "3 SET PIECES / 3 WEATHERS / GOLDEN GOAL" —
 // fewer, larger claims (FORMATIONS and AI POWER live in
 // the HUD/gauge/badges, not the cover line). The title
-// bottom ink row is 29 at 256, so chrome (scoreboard ~9
-// rows + title) holds <=28 and the pitch keeps >=112
-// green rows. Line centres are phase-tuned for a 3-row
-// ink gap. TITLE_BOX is the text extent incl. stroke,
-// exported for probe overlap checks.
-export const TITLE_BOX = { x: 170, y: 50, w: 940, h: 88 };
+// bottom ink row is 27 at 256, so chrome (scoreboard ~8
+// rows + title) holds 26 against the <=28 bar and the
+// pitch keeps >=112 green rows. Line centres are
+// phase-tuned for a 2-row ink gap. TITLE_BOX is the text
+// extent incl. stroke, exported for probe overlap checks.
+export const TITLE_BOX = { x: 170, y: 44, w: 940, h: 90 };
 
 function drawGoalBundle(ctx, state) {
   if (state.phase === "goal") {
@@ -1763,11 +1763,13 @@ function drawCards(ctx, state) {
     // staged truths (3 set pieces, 3 weathers with a seeded
     // slip%, golden-goal decider). Dark stroke keeps both
     // lines dominant at native 256 glance over any stripe.
-    // L1 52px (~8 ink rows), L2 42px (~7 ink rows), 3-row
-    // ink gap, bottom ink row 29 at 256.
+    // L1 52px (~8 ink rows), L2 50px (~8 ink rows), 2-row
+    // ink gap, bottom ink row 27 at 256 (chrome 26, two
+    // rows under the <=28 bar: scoreboard reserve cut 1
+    // row + subtitle tighten 1 row, L1 size untouched).
     const titleLines = [
-      { segs: ["HARBOUR DERBY", "5V5"], y: 72.6, color: COLORS.accent, dotSeg: 40, size: 52, stroke: 9 },
-      { segs: ["3 SET PIECES", "3 WEATHERS", "GOLDEN GOAL"], y: 120.8, color: COLORS.text, dotSeg: 36, size: 50, stroke: 7 },
+      { segs: ["HARBOUR DERBY", "5V5"], y: 67.6, color: COLORS.accent, dotSeg: 40, size: 52, stroke: 9 },
+      { segs: ["3 SET PIECES", "3 WEATHERS", "GOLDEN GOAL"], y: 111.8, color: COLORS.text, dotSeg: 36, size: 50, stroke: 7 },
     ];
     for (const line of titleLines) {
       ctx.font = "900 " + line.size + "px Arial, sans-serif";
