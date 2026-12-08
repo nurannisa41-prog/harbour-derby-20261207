@@ -1961,27 +1961,28 @@ function drawCards(ctx, state) {
     ctx.fillStyle = "rgba(8,18,34,0.55)";
     ctx.fillRect(0, 0, 1280, 720);
     ctx.fillStyle = "rgba(8,18,34,0.97)";
-    // FINALPREP6 restructures the card to eight glance rows
-    // (Gemini B2'''' on FINALPREP5: 11 stacked rows in ~46%
-    // of tile width compress to ~3px per character at 256 —
-    // tidy rows, not parseable text). The card widens to
-    // 960 (x160-1120) and stretches y40-730; the line-up
-    // columns move out to x88/x1192 so every disc keeps
-    // >=4px of border air at 256. Rows: score title,
-    // decider+winners subtitle, one ledger row per team
-    // (period words dropped, seconds kept), the GG callout,
-    // a four-chip stats band (the finish split folds into
-    // the FINISH chip), MOTM and REMATCH. Every row's type
-    // is sized to an 864px budget so ink margins hold
-    // >=9px at 256 and numerals clear 8px of cap ink.
-    roundRect(ctx, 160, 40, 960, 690, 18);
+    // FINALPREP7 answers Gemini B2''''' on FINALPREP6: the
+    // finish split cramped a quarter-width chip, chip labels
+    // softened to micro-text, and inner line-up discs read
+    // half-occluded against the 960px card borders. The
+    // card returns to 940 (x170-1110, y40-730) and the
+    // line-up columns move out to x76/x1204 so every disc
+    // keeps >=10px of border air at 256. Nine glance rows:
+    // score title, decider+winners subtitle, one ledger row
+    // per team (period words dropped, seconds kept), the GG
+    // callout (team word restored), a three-chip stats band
+    // with 56px labels, the finish split on its own row,
+    // MOTM and REMATCH. Every row's type is sized to an
+    // 856px budget so ink margins hold >=8px at 256 and
+    // numerals clear 8px of cap ink.
+    roundRect(ctx, 170, 40, 940, 690, 18);
     ctx.fill();
     ctx.strokeStyle = COLORS.accent;
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    const ftBudget = 864;
+    const ftBudget = 856;
     const setTracking = (v) => { try { ctx.letterSpacing = v; } catch { /* older canvas */ } };
     // Row 1: the score is the title. 76px type puts the
     // numerals at ~12px of cap ink at 256.
@@ -2078,7 +2079,7 @@ function drawCards(ctx, state) {
     // against the >=8px muse2 gate). The route word takes
     // its route tint so the finish family separates by hue.
     const ggSegs = gg
-      ? ["GG #" + gg.number + " " + gg.name, gg.route]
+      ? ["GG " + (gg.team === 0 ? "HAR" : "FER") + " #" + gg.number + " " + gg.name, gg.route]
       : ["DECIDED IN REGULATION"];
     const ggDotSeg = 112;
     setTracking("-3px");
@@ -2105,84 +2106,88 @@ function drawCards(ctx, state) {
       ctx.textAlign = "center";
     }
     setTracking("0px");
-    // Row 6: stats as side-by-side chips — label over big
-    // numerals, so each stat parses as one glance unit
+    // Row 6: stats as three side-by-side chips — label over
+    // big numerals, so each stat parses as one glance unit
     // instead of a 35-character line. Possession stays off
     // the card (true but implausible beside the shot
-    // balance). The fourth chip carries the finish split
-    // (PLACED/POWER tallies, route-tinted numerals), folded
-    // in from the old route pills so the card holds eight
-    // rows. Chip numerals run 80px (~13px cap ink at 256);
-    // labels 46px.
+    // balance). Labels run 56px bold cream (Gemini B2'''''
+    // read the 46px labels as ~3px micro-text at 256);
+    // numerals 72px (~11px cap ink at 256). Chips are
+    // 272px wide on a 20px gap, spanning the 856px budget.
     const routeCounts = {};
     for (const s of state.scorers) routeCounts[s.route] = (routeCounts[s.route] || 0) + 1;
     const chipTop = 458;
-    const chipH = 160;
-    const chipWidths = [200, 200, 200, 252];
-    const chipGap = 9;
-    const chipsTotal = chipWidths.reduce((a, b) => a + b, 0) + chipGap * 3;
-    let chipX = 640 - chipsTotal / 2;
+    const chipH = 110;
+    const chipW = 272;
+    const chipGap = 20;
+    let chipX = 640 - (chipW * 3 + chipGap * 2) / 2;
     const statChips = [
       ["SHOTS", stats.shots[0] + "–" + stats.shots[1]],
       ["SAVES", stats.saves[0] + "–" + stats.saves[1]],
       ["CORNERS", stats.corners[0] + "–" + stats.corners[1]],
     ];
-    statChips.forEach(([label, value], i) => {
-      const w = chipWidths[i];
+    statChips.forEach(([label, value]) => {
       ctx.fillStyle = COLORS.pill;
-      roundRect(ctx, chipX, chipTop, w, chipH, 14);
+      roundRect(ctx, chipX, chipTop, chipW, chipH, 14);
       ctx.fill();
       ctx.strokeStyle = "rgba(255,201,77,0.55)";
       ctx.lineWidth = 3;
       ctx.stroke();
       ctx.fillStyle = COLORS.text;
-      setTracking("-5px");
-      ctx.font = "900 46px Arial, sans-serif";
-      ctx.fillText(label, chipX + w / 2, chipTop + 46);
+      setTracking("-3px");
+      ctx.font = "900 56px Arial, sans-serif";
+      ctx.fillText(label, chipX + chipW / 2, chipTop + 29);
       setTracking("0px");
       ctx.fillStyle = COLORS.accent;
-      ctx.font = "900 80px Arial, sans-serif";
-      ctx.fillText(value, chipX + w / 2, chipTop + 126);
-      chipX += w + chipGap;
+      ctx.font = "900 72px Arial, sans-serif";
+      ctx.fillText(value, chipX + chipW / 2, chipTop + 84);
+      chipX += chipW + chipGap;
     });
+    // Row 7: the finish split on its own line (Gemini
+    // B2''''': two 8-9 character strings packed into a
+    // quarter-width chip failed single-glance parsing).
+    // "FINISH PLACED ×3 · POWER ×2" at 62px stepping to the
+    // budget, route-tinted numerals, drawn dot in a 44px
+    // slot. Routes with a zero tally drop out.
     {
-      // Finish tally chip: two route lines only (no header
-      // row — the PLACED/POWER labels carry it), numerals at
-      // 80px on a 62px pitch so each line holds >=10 ink
-      // rows at 256 including the lower-luminance POWER tint.
-      const w = chipWidths[3];
-      ctx.fillStyle = COLORS.pill;
-      roundRect(ctx, chipX, chipTop, w, chipH, 14);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(255,201,77,0.55)";
-      ctx.lineWidth = 3;
-      ctx.stroke();
       const shortRoute = { "PLACED FINISH": "PLACED", "POWER SHOT": "POWER", "DRIBBLE-IN": "DRIBBLE-IN" };
       const routes = ["PLACED FINISH", "POWER SHOT", "DRIBBLE-IN"].filter((r) => routeCounts[r]);
+      const finDotSeg = 44;
+      const finSegs = routes.map((r) => shortRoute[r] + " ×" + routeCounts[r]);
+      setTracking("-4px");
+      let finSize = 62;
+      const finWidth = () => {
+        ctx.font = "900 " + finSize + "px Arial, sans-serif";
+        let w = ctx.measureText("FINISH ").width;
+        finSegs.forEach((s, i) => {
+          if (i > 0) w += finDotSeg;
+          w += ctx.measureText(s).width;
+        });
+        return w;
+      };
+      while (finWidth() > ftBudget && finSize > 46) finSize -= 2;
+      ctx.font = "900 " + finSize + "px Arial, sans-serif";
+      let x = 640 - finWidth() / 2;
+      ctx.textAlign = "left";
+      ctx.fillStyle = COLORS.text;
+      ctx.fillText("FINISH ", x, 602);
+      x += ctx.measureText("FINISH ").width;
       routes.forEach((route, i) => {
-        const y = chipTop + 62 + i * 62;
-        const label = shortRoute[route];
-        const num = "×" + routeCounts[route];
-        setTracking("-4px");
-        ctx.font = "900 40px Arial, sans-serif";
-        const lw = ctx.measureText(label).width;
-        setTracking("0px");
-        ctx.font = "900 80px Arial, sans-serif";
-        const nw = ctx.measureText(num).width;
-        const total = lw + 8 + nw;
-        let x = chipX + w / 2 - total / 2;
-        ctx.textAlign = "left";
+        if (i > 0) {
+          ctx.fillStyle = COLORS.accent;
+          drawSepDot(ctx, x + finDotSeg / 2, 602, SEP_DOT_R);
+          x += finDotSeg;
+        }
         ctx.fillStyle = COLORS.text;
-        setTracking("-4px");
-        ctx.font = "900 40px Arial, sans-serif";
-        ctx.fillText(label, x, y);
-        x += lw + 8;
-        setTracking("0px");
+        ctx.fillText(shortRoute[route], x, 602);
+        x += ctx.measureText(shortRoute[route]).width;
+        ctx.fillText(" ", x, 602);
+        x += ctx.measureText(" ").width;
         ctx.fillStyle = route === "POWER SHOT" ? COLORS.power : COLORS.accent;
-        ctx.font = "900 80px Arial, sans-serif";
-        ctx.fillText(num, x, y);
-        ctx.textAlign = "center";
+        ctx.fillText("×" + routeCounts[route], x, 602);
+        x += ctx.measureText("×" + routeCounts[route]).width;
       });
+      ctx.textAlign = "center";
       setTracking("0px");
     }
     // Man of the match is the top scorer (golden goal included);
@@ -2208,22 +2213,23 @@ function drawCards(ctx, state) {
     const motmCredit = motmGoals > 0
       ? motmGoals + (motmGoals === 1 ? " GOAL" : " GOALS")
       : motmSaves + " SAVES";
-    // Row 7: named MOTM beat, size-stepped 60 -> 52 to the
-    // budget at -3px tracking ("MOTM HAR #4 FINN — 1 GOAL"
-    // settles at 60px, ~9.5px cap ink at 256).
+    // Row 8: named MOTM beat, size-stepped 64 -> 52 to the
+    // budget at -3px tracking, 900-weight cream at ledger
+    // contrast parity (Gemini B2''''': the 60px row dropped
+    // in weight below the ledgers and read borderline).
     const motmText = "MOTM " + (motm.team === 0 ? "HAR" : "FER") + " #" + motm.number
       + " " + motm.name + " — " + motmCredit;
     ctx.fillStyle = COLORS.text;
     setTracking("-3px");
-    let motmSize = 60;
+    let motmSize = 64;
     ctx.font = "900 " + motmSize + "px Arial, sans-serif";
     while (ctx.measureText(motmText).width > ftBudget && motmSize > 52) {
       motmSize -= 2;
       ctx.font = "900 " + motmSize + "px Arial, sans-serif";
     }
-    ctx.fillText(motmText, 640, 660);
+    ctx.fillText(motmText, 640, 659);
     setTracking("0px");
-    // Row 8: rematch prompt.
+    // Row 9: rematch prompt.
     ctx.font = "900 46px Arial, sans-serif";
     ctx.fillStyle = COLORS.accent;
     ctx.fillText("R — REMATCH", 640, 702);
@@ -2347,15 +2353,17 @@ export function displayPositions(state) {
   // only the two keepers peeked past the opaque modal).
   // Render-only staging; sim positions are untouched. Disc
   // rows keep jersey-number text (p.y + 5) clear of every
-  // card row the probes reconstruct (262/344/428/660/702).
+  // card row the probes reconstruct (262/344/428/602/659/704).
   if (state.phase === "fulltime") {
     const ys = [128, 243, 358, 473, 588];
     for (const team of [0, 1]) {
-      // Columns at x88/x1192: fully outside the 960px card
-      // (x160-1120) with >=30px of border air at 1280
-      // (>=6px at 256), centred in the flank bands so all
-      // ten discs glance-count beside the summary.
-      const x = team === 0 ? 1192 : 88;
+      // Columns at x76/x1204: fully outside the 940px card
+      // (x170-1110) with >=63px of border air at 1280
+      // (>=10px at 256, keeper radius included), centred in
+      // the flank bands so all ten discs glance-count beside
+      // the summary with no border-touch ambiguity (Gemini
+      // B2''''': inner discs read half-occluded at 8px air).
+      const x = team === 0 ? 1204 : 76;
       const mates = state.players.filter((p) => p.team === team);
       const keeper = mates.find((p) => p.role === 0);
       const out = mates.filter((p) => p.role !== 0).sort((a, b) => a.number - b.number);
