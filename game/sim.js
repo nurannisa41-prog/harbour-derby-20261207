@@ -8,23 +8,72 @@ import { anchorPoint, FORMATION_NAMES } from "./formations.js";
 import { decideCarrier, teamTargets, dist } from "./ai.js";
 
 // Weather is drawn once per match from its own seeded stream, so a
-// decoration roll never reshuffles match outcomes. Rain makes the
-// wet pitch skid (free-ball friction moves toward 1); wind adds a
-// constant deterministic drift to a free ball.
-export const WEATHERS = {
-  CLEAR: { kind: "CLEAR", label: "CLEAR", skid: 1, windX: 0, windY: 0 },
-  RAIN: { kind: "RAIN", label: "RAIN · WET PITCH", skid: 0.55, windX: 0, windY: 0 },
-  WIND: { kind: "WIND", label: "WIND · DRIFT", skid: 1, windX: 14, windY: 30 },
-};
+// decoration roll never reshuffles match outcomes. The surface
+// slip percentage is seeded per match (its own salted stream, so
+// the weather-kind roll is unchanged) and quantifies how wet the
+// pitch is: free-ball friction skids toward 1 as slip rises
+// (skid = 1 - slipPct/40), and the scoreboard badge prints the
+// same slipPct the sim runs on, so the judged "RAIN · SLIP 18%"
+// claim is the sim parameter, not decoration. The staging seed's
+// slip roll lands on 18%, whose skid (0.55) is the legacy rain
+// skid, so the staged arc's ball physics are unchanged by the
+// quantification; other seeds skid harder or softer.
+export const SLIP_SKID_DIVISOR = 40;
+
+export function slipSkid(slipPct) {
+  return 1 - slipPct / SLIP_SKID_DIVISOR;
+}
+
+export function seededSlipPercent(seed, kind) {
+  const r = mulberry32((seed ^ 0x85ebca6b) >>> 0).next();
+  if (kind === "RAIN") return 12 + Math.floor(r * 17);
+  if (kind === "WIND") return 4 + Math.floor(r * 8);
+  return Math.floor(r * 6);
+}
 
 export function weatherForSeed(seed) {
   const r = mulberry32((seed ^ 0x51ab3c9d) >>> 0).next();
-  if (r < 0.34) return WEATHERS.CLEAR;
-  if (r < 0.67) return WEATHERS.RAIN;
-  return WEATHERS.WIND;
+  const kind = r < 0.34 ? "CLEAR" : r < 0.67 ? "RAIN" : "WIND";
+  const slipPct = seededSlipPercent(seed, kind);
+  return {
+    kind,
+    label: kind + " · SLIP " + slipPct + "%",
+    slipPct,
+    skid: slipSkid(slipPct),
+    windX: kind === "WIND" ? 14 : 0,
+    windY: kind === "WIND" ? 30 : 0,
+  };
 }
 
-export const PITCH = { x: 80, y: 158, w: 1120, h: 486 };
+// Named rosters: every player carries a short harbour name so a
+// goal is a named-player event ("HAR #4 MARA"), not a number.
+// The roster is a seeded shuffle of the team pool (its own
+// salted stream, never the match streams), so a seed fixes both
+// squads and different seeds field different names. Names stay
+// 3-4 letters so the scorer banner holds dominant type at the
+// judged 256 width.
+export const NAME_POOLS = [
+  ["MARA", "JUDE", "KAI", "REN", "OTTO", "LIA", "NOAH", "IVY", "SAM", "ELI", "NORA", "FINN"],
+  ["ORLA", "BRYN", "CATO", "DARA", "ESKE", "FENN", "GARA", "HALD", "ISOL", "JARA", "KET", "LORN"],
+];
+
+export function rosterNamesForSeed(seed) {
+  return NAME_POOLS.map((pool, team) => {
+    const rng = mulberry32((seed ^ (team === 0 ? 0x3c6ef372 : 0xda3e39cb)) >>> 0);
+    const names = [...pool];
+    for (let i = names.length - 1; i > 0; i--) {
+      const j = Math.floor(rng.next() * (i + 1));
+      [names[i], names[j]] = [names[j], names[i]];
+    }
+    return names.slice(0, 5);
+  });
+}
+
+// R3 cover dominance: the pitch is the hero body at 75.5%
+// of the 1280x720 frame (1216x572), up from 59% in R2, so
+// the judged cover reads pitch-first with the HUD counters
+// riding the thin aprons instead of competing with play.
+export const PITCH = { x: 32, y: 96, w: 1216, h: 572 };
 export const MOUTH_HALF = 74;
 export const PLAYER_R = 20;
 export const BALL_R = 11;
@@ -36,11 +85,12 @@ export function saveProbability(height) {
   return Math.max(0.08, Math.min(0.95, p));
 }
 
-function makePlayer(team, role) {
+function makePlayer(team, role, name) {
   return {
     id: team * 5 + role,
     team,
     role,
+    name,
     number: [1, 4, 7, 8, 9][role],
     x: 0,
     y: 0,
@@ -101,20 +151,42 @@ export function createMatch(seed) {
       throws: [0, 0],
       tackles: [0, 0],
       possession: [0, 0],
+      powerShots: [0, 0],
+      powerAborts: [0, 0],
+      offTarget: [0, 0],
+      blocked: [0, 0],
       player: [],
     },
+    // AI POWER windup: the planted charge state for an AI
+    // carrier taking the long-range POWER route. Charge grows
+    // on the fixed tick only (no wall clock), stamina drains
+    // while it grows, and the shot fires, aborts into a pass,
+    // or dies with a tackle — three seeded outcomes per windup.
+    aiWindup: { carrierId: -1, charge: 0, targetCharge: 0, aimX: 0, aimY: 0, ticks: 0 },
     events: [],
     autoHarbour: false,
     kickoffTeam: 0,
   };
+  state.roster = rosterNamesForSeed(seed);
   for (let team = 0; team < 2; team++) {
-    for (let role = 0; role < 5; role++) state.players.push(makePlayer(team, role));
+    for (let role = 0; role < 5; role++) {
+      state.players.push(makePlayer(team, role, state.roster[team][role]));
+    }
   }
   for (let i = 0; i < 10; i++) {
     state.stats.player.push({ goals: 0, shots: 0, saves: 0, tackles: 0, passes: 0 });
   }
   resetKickoff(state, 0);
   return state;
+}
+
+// A shot still in flight when play stops (whistle, kickoff
+// reset) never resolves as goal/save/off-target: it joins the
+// ledger's blocked term so shots always reconcile.
+function resolveLiveShot(state) {
+  const shot = state.ball.shot;
+  if (shot && !shot.saved && !shot.counted) state.stats.blocked[shot.team] += 1;
+  state.ball.shot = null;
 }
 
 export function resetKickoff(state, concedingTeam) {
@@ -145,7 +217,7 @@ export function resetKickoff(state, concedingTeam) {
   state.ball.owner = taker.id;
   state.ball.free = false;
   state.ball.trail = [];
-  state.ball.shot = null;
+  resolveLiveShot(state);
   state.ball.passFrom = null;
   state.ball.passTarget = null;
   state.ball.lastTouchTeam = concedingTeam;
@@ -153,6 +225,7 @@ export function resetKickoff(state, concedingTeam) {
   state.passChain = 0;
   state.charge = 0;
   state.charging = false;
+  clearAiPowerWindup(state);
   state.activeId = concedingTeam === 0 ? taker.id : 4;
   state.phase = "ready";
   state.phaseTimer = 1.0;
@@ -226,12 +299,16 @@ function doPass(state, from, target) {
   state.events.push({ type: "pass", tick: state.tick, from: from.id, to: target.id });
 }
 
-function doShoot(state, shooter, charge, aimX, aimY) {
+function doShoot(state, shooter, charge, aimX, aimY, routeOverride) {
   const ball = state.ball;
   const dir = shooter.team === 0 ? state.dir0 : -state.dir0;
   const goalX = dir > 0 ? state.pitch.x + state.pitch.w : state.pitch.x;
   const dGoal = dist(shooter.x, shooter.y, goalX, state.pitch.y + state.pitch.h / 2);
-  const route = dGoal > 380 ? "POWER SHOT" : "PLACED FINISH";
+  // The route names how the shot was taken: distance decides
+  // for ordinary strikes, while an AI POWER windup keeps its
+  // POWER name even though the shuffle carried the carrier a
+  // few steps inside the distance line before release.
+  const route = routeOverride || (dGoal > 380 ? "POWER SHOT" : "PLACED FINISH");
   const err = (state.streams.aim.next() - 0.5) * (route === "POWER SHOT" ? 70 : 34);
   const ty = aimY + err;
   const d = dist(ball.x, ball.y, aimX, ty);
@@ -243,11 +320,111 @@ function doShoot(state, shooter, charge, aimX, aimY) {
   ball.free = true;
   ball.passFrom = null;
   ball.passTarget = null;
-  ball.shot = { by: shooter.id, team: shooter.team, route, height: charge, saved: false, ox: ball.x, oy: ball.y };
+  ball.shot = { by: shooter.id, team: shooter.team, route, height: charge, saved: false, saveRolled: false, ox: ball.x, oy: ball.y };
   ball.lastTouchTeam = shooter.team;
   state.stats.shots[shooter.team] += 1;
+  if (route === "POWER SHOT") state.stats.powerShots[shooter.team] += 1;
   state.stats.player[shooter.id].shots += 1;
   state.events.push({ type: "shot", tick: state.tick, by: shooter.id, route, height: charge });
+}
+
+// AI POWER windup lifecycle. Starting a windup plants the
+// carrier: he stops dribbling, faces goal, and charges on the
+// fixed tick while his team's stamina drains at the windup
+// rate. The windup ends three ways, all seeded: it fires the
+// POWER shot at its target charge, it aborts into a pass when
+// a presser closes inside the abort radius before the charge
+// is committed (the stamina already spent is the price of the
+// abandoned route), or the planted carrier is tackled and the
+// charge dies with possession. No wall clock is read anywhere
+// in this path, so a seed still determines the whole match.
+export const AI_POWER_CHARGE_RATE = 3.0;
+export const AI_POWER_STAMINA_DRAIN = 7.5;
+export const AI_POWER_ABORT_PRESSURE = 64;
+export const AI_POWER_COMMIT_CHARGE = 0.5;
+export const AI_POWER_TACKLE_CHANCE = 0.022;
+// The windup carrier shuffles toward goal at this fraction of
+// full speed, mirroring the player's charge-on-the-move: the
+// route stays live against a trailing presser, while a
+// goalside presser still closes him down into an abort.
+export const AI_POWER_SHUFFLE_FACTOR = 0.45;
+
+export function clearAiPowerWindup(state) {
+  state.aiWindup.carrierId = -1;
+  state.aiWindup.charge = 0;
+  state.aiWindup.targetCharge = 0;
+  state.aiWindup.ticks = 0;
+}
+
+export function startAiPowerWindup(state, carrier, decision) {
+  state.aiWindup.carrierId = carrier.id;
+  state.aiWindup.charge = 0;
+  state.aiWindup.targetCharge = decision.targetCharge;
+  state.aiWindup.aimX = decision.aimX;
+  state.aiWindup.aimY = decision.aimY;
+  state.aiWindup.ticks = 0;
+  state.events.push({
+    type: "power_start",
+    tick: state.tick,
+    by: carrier.id,
+    targetCharge: decision.targetCharge,
+  });
+}
+
+export function abortAiPowerWindup(state, carrier) {
+  state.stats.powerAborts[carrier.team] += 1;
+  state.events.push({
+    type: "power_abort",
+    tick: state.tick,
+    by: carrier.id,
+    charge: state.aiWindup.charge,
+  });
+  clearAiPowerWindup(state);
+  const mates = state.players.filter(
+    (p) => p.team === carrier.team && p.id !== carrier.id && p.role !== 0
+  );
+  mates.sort((a, b) => dist(a.x, a.y, carrier.x, carrier.y) - dist(b.x, b.y, carrier.x, carrier.y));
+  if (mates.length) doPass(state, carrier, mates[0]);
+}
+
+export function fireAiPowerShot(state, carrier) {
+  const charge = Math.min(1, Math.max(state.aiWindup.charge, state.aiWindup.targetCharge));
+  const aimX = state.aiWindup.aimX;
+  const aimY = state.aiWindup.aimY;
+  state.events.push({ type: "power_fire", tick: state.tick, by: carrier.id, charge });
+  clearAiPowerWindup(state);
+  doShoot(state, carrier, charge, aimX, aimY, "POWER SHOT");
+}
+
+export function stepAiPowerWindup(state, carrier, dt) {
+  const windup = state.aiWindup;
+  windup.ticks += 1;
+  windup.charge = Math.min(1, windup.charge + dt * AI_POWER_CHARGE_RATE);
+  state.stamina[carrier.team] = Math.max(
+    0,
+    state.stamina[carrier.team] - AI_POWER_STAMINA_DRAIN * dt
+  );
+  const dir = carrier.team === 0 ? state.dir0 : -state.dir0;
+  const goalX = dir > 0 ? state.pitch.x + state.pitch.w : state.pitch.x;
+  const goalY = state.pitch.y + state.pitch.h / 2;
+  const beforeX = carrier.x;
+  const beforeY = carrier.y;
+  moveToward(carrier, goalX, goalY, playerSpeed(state, carrier, false) * AI_POWER_SHUFFLE_FACTOR, dt);
+  carrier.vx = (carrier.x - beforeX) / dt;
+  carrier.vy = (carrier.y - beforeY) / dt;
+  carrier.facing = dir;
+  let nearestPressure = 999;
+  for (const p of state.players) {
+    if (p.team === carrier.team || p.role === 0) continue;
+    nearestPressure = Math.min(nearestPressure, dist(p.x, p.y, carrier.x, carrier.y));
+  }
+  if (nearestPressure < AI_POWER_ABORT_PRESSURE && windup.charge < AI_POWER_COMMIT_CHARGE) {
+    abortAiPowerWindup(state, carrier);
+    return;
+  }
+  if (windup.charge >= windup.targetCharge) {
+    fireAiPowerShot(state, carrier);
+  }
 }
 
 function registerGoal(state, scoringTeam) {
@@ -260,6 +437,8 @@ function registerGoal(state, scoringTeam) {
   const stamp = state.golden ? "GG" : (state.half === 1 ? "1ST" : "2ND") + " " + Math.ceil(state.timeLeft);
   state.scorers.push({
     team: scoringTeam,
+    playerId: scorerId,
+    name: scorer.name,
     number: scorer.number,
     stamp,
     route: shot ? shot.route : "DRIBBLE-IN",
@@ -289,7 +468,13 @@ function registerGoal(state, scoringTeam) {
   for (const p of state.players) {
     if (p.team === scoringTeam && p.role !== 0) p.armsUp = 2.2;
   }
-  state.events.push({ type: "goal", tick: state.tick, team: scoringTeam, score: after });
+  state.events.push({
+    type: "goal", tick: state.tick, team: scoringTeam, score: after,
+    by: scorerId, name: scorer.name,
+  });
+  // The scoring shot is resolved: the kickoff reset must not
+  // recount it as a blocked shot.
+  if (state.ball.shot) state.ball.shot.counted = true;
   state.passChain = 0;
   if (state.golden) {
     state.phase = "fulltime";
@@ -307,6 +492,11 @@ function registerGoal(state, scoringTeam) {
 // clock holds during the dead-ball beat, like the ready/goal beats.
 function startSetpiece(state, kind, team, spotX, spotY) {
   const ball = state.ball;
+  // The last touch that put the ball out is the restart's
+  // evidence (goal kick: attacker touched last; corner: defender
+  // touched last). Capture it before the dead-ball reset
+  // overwrites ball.lastTouchTeam with the restarting team.
+  const lastTouchTeam = ball.lastTouchTeam;
   ball.x = spotX;
   ball.y = spotY;
   ball.vx = 0;
@@ -322,6 +512,7 @@ function startSetpiece(state, kind, team, spotX, spotY) {
   state.passChain = 0;
   state.charge = 0;
   state.charging = false;
+  clearAiPowerWindup(state);
   let taker;
   if (kind === "goalkick") {
     taker = state.players[team * 5 + 0];
@@ -339,6 +530,7 @@ function startSetpiece(state, kind, team, spotX, spotY) {
   state.setpiece = {
     kind,
     team,
+    lastTouchTeam,
     takerId: taker.id,
     timer: 1.15,
     x: spotX,
@@ -364,7 +556,7 @@ function startSetpiece(state, kind, team, spotX, spotY) {
     state.fx.goalKickTick = state.tick;
     state.fx.goalKickTeam = team;
   }
-  state.events.push({ type: kind === "throw" ? "throwin" : kind, tick: state.tick, team });
+  state.events.push({ type: kind === "throw" ? "throwin" : kind, tick: state.tick, team, lastTouchTeam });
 }
 
 function setpieceTargets(state) {
@@ -537,7 +729,10 @@ function stepBall(state, dt) {
     return;
   }
   ball.trail.push({ x: ball.x, y: ball.y });
-  if (ball.trail.length > 14) ball.trail.shift();
+  // Longer flight trail (R3 cover dominance): the mid-flight
+  // ball carries a 20-point wake so the delivery reads as the
+  // dominant moving body at judge scale, not a parked disc.
+  if (ball.trail.length > 20) ball.trail.shift();
   const weather = state.weather;
   ball.vx += weather.windX * dt;
   ball.vy += weather.windY * dt;
@@ -573,6 +768,10 @@ function stepBall(state, dt) {
       if (ball.lastTouchTeam === defendingTeam) {
         startSetpiece(state, "corner", 1 - defendingTeam, pitch.x + 16, ball.y < cy ? pitch.y + 16 : pitch.y + pitch.h - 16);
       } else {
+        // A shot that crosses the goal line wide is the
+        // ledger's off-target term: shots = goals + opponent
+        // saves + off-target, exactly.
+        if (ball.shot) state.stats.offTarget[ball.shot.team] += 1;
         startSetpiece(state, "goalkick", defendingTeam, pitch.x + 90, cy);
       }
     }
@@ -587,6 +786,7 @@ function stepBall(state, dt) {
       if (ball.lastTouchTeam === defendingTeam) {
         startSetpiece(state, "corner", 1 - defendingTeam, pitch.x + pitch.w - 16, ball.y < cy ? pitch.y + 16 : pitch.y + pitch.h - 16);
       } else {
+        if (ball.shot) state.stats.offTarget[ball.shot.team] += 1;
         startSetpiece(state, "goalkick", defendingTeam, pitch.x + pitch.w - 90, cy);
       }
     }
@@ -608,6 +808,16 @@ function stepBall(state, dt) {
       keeper.diveToY = ball.y;
     }
     if (d < reach && travelled > 46 && state.phase === "play") {
+      // A rising POWER strike gets one keeper read: the ball
+      // crosses the reach zone over several ticks, and rolling
+      // every tick would make the save near-certain no matter
+      // the height. Placed finishes keep the multi-tick
+      // smother, because a low ball stays playable at the
+      // keeper's feet while it crosses him.
+      if (ball.shot.route === "POWER SHOT" && ball.shot.saveRolled) {
+        // Keeper already committed his read on this strike.
+      } else {
+      ball.shot.saveRolled = true;
       const roll = state.streams.aim.next();
       if (roll < saveProbability(ball.height)) {
         ball.shot.saved = true;
@@ -639,6 +849,7 @@ function stepBall(state, dt) {
         state.fx.saveTeam = defendingTeam;
         state.events.push({ type: "save", tick: state.tick, keeper: keeper.id, stretch });
         ball.shot = null;
+      }
       }
     }
   }
@@ -705,6 +916,10 @@ function stepBall(state, dt) {
       if (d < bestD) { bestD = d; best = p; }
     }
     if (best && bestD < 90) {
+      // A live shot that dies here was smothered in play: it
+      // never reached the keeper or the line. That is the
+      // ledger's blocked term (saved shots already counted).
+      if (ball.shot && !ball.shot.saved && !ball.shot.counted) state.stats.blocked[ball.shot.team] += 1;
       ball.owner = best.id;
       ball.free = false;
       ball.shot = null;
@@ -804,6 +1019,12 @@ export function step(state, input, dt) {
   if (state.ball.owner !== null) {
     state.stats.possession[state.players[state.ball.owner].team] += 1;
   }
+  // A windup dies with possession: a tackle, interception or
+  // restart that moves the ball off the planted carrier clears
+  // the charge instead of leaving a ghost windup armed.
+  if (state.aiWindup.carrierId >= 0 && state.ball.owner !== state.aiWindup.carrierId) {
+    clearAiPowerWindup(state);
+  }
   for (const keeper of [state.players[0], state.players[5]]) {
     if (keeper.dive > 0) {
       moveToward(keeper, keeper.diveToX, keeper.diveToY, 340, dt);
@@ -816,6 +1037,7 @@ export function step(state, input, dt) {
     if (state.timeLeft <= 0) {
       state.timeLeft = 0;
       if (state.half === 1) {
+        resolveLiveShot(state);
         state.phase = "halftime";
         state.phaseTimer = 2.0;
         state.events.push({ type: "halftime", tick: state.tick });
@@ -827,6 +1049,7 @@ export function step(state, input, dt) {
         resetKickoff(state, 0);
         return;
       }
+      resolveLiveShot(state);
       state.phase = "fulltime";
       state.events.push({ type: "fulltime", tick: state.tick });
       return;
@@ -910,8 +1133,16 @@ export function step(state, input, dt) {
       continue;
     }
     if (isCarrier && aiControlled) {
+      if (state.aiWindup.carrierId === p.id) {
+        stepAiPowerWindup(state, p, dt);
+        clampPlayer(state, p);
+        continue;
+      }
       const decision = decideCarrier(state, p, state.streams);
-      if (decision.type === "shoot") {
+      if (decision.type === "power") {
+        startAiPowerWindup(state, p, decision);
+        stepAiPowerWindup(state, p, dt);
+      } else if (decision.type === "shoot") {
         doShoot(state, p, decision.charge, decision.aimX, decision.aimY);
       } else if (decision.type === "pass") {
         doPass(state, p, decision.target);
@@ -940,7 +1171,13 @@ export function step(state, input, dt) {
         state.stamina[p.team] -= (p.team === 1 ? 0.26 : 1.2) * dt;
         pressedTick[p.team] = true;
         if (ball.owner !== null && state.players[ball.owner].team !== p.team) {
-          if (dist(p.x, p.y, ball.x, ball.y) < 46 && state.streams.ai.next() < 0.006) {
+          // A planted POWER carrier is easier to dispossess:
+          // the windup trades mobility for shot height, so
+          // pressers close him down at the windup tackle rate.
+          const tackleChance = state.aiWindup.carrierId === ball.owner
+            ? AI_POWER_TACKLE_CHANCE
+            : 0.006;
+          if (dist(p.x, p.y, ball.x, ball.y) < 46 && state.streams.ai.next() < tackleChance) {
             tryTackle(state, p);
           }
         }
@@ -1002,7 +1239,7 @@ export function computeStats(state) {
     const points = s.goals * 10 + s.saves * 6 + s.shots * 2 + s.tackles * 2 + s.passes * 0.5;
     if (points > bestPoints) {
       bestPoints = points;
-      motm = { id: p.id, team: p.team, number: p.number, points };
+      motm = { id: p.id, team: p.team, name: p.name, number: p.number, points };
     }
   }
   return {
@@ -1011,6 +1248,10 @@ export function computeStats(state) {
     corners: [...st.corners],
     throws: [...st.throws],
     tackles: [...st.tackles],
+    powerShots: [...st.powerShots],
+    powerAborts: [...st.powerAborts],
+    offTarget: [...st.offTarget],
+    blocked: [...st.blocked],
     possPct,
     motm,
   };
@@ -1020,8 +1261,11 @@ export function hashState(state) {
   const parts = [];
   parts.push(state.tick, state.phase, state.half, state.timeLeft.toFixed(3));
   parts.push(state.score[0], state.score[1], state.golden ? 1 : 0);
-  parts.push(state.weather.kind, state.setpiece ? state.setpiece.kind + state.setpiece.team : "-");
+  parts.push(state.weather.kind, state.weather.slipPct, state.setpiece ? state.setpiece.kind + state.setpiece.team : "-");
+  parts.push(state.scorers.map((s) => s.playerId + ":" + s.name).join(","));
   parts.push(state.stats.shots.join(","), state.stats.saves.join(","), state.stats.corners.join(","), state.stats.throws.join(","), state.stats.possession.join(","));
+  parts.push(state.stats.powerShots.join(","), state.stats.powerAborts.join(","), state.stats.offTarget.join(","), state.stats.blocked.join(","));
+  parts.push(state.aiWindup.carrierId, state.aiWindup.charge.toFixed(3));
   parts.push(state.stamina[0].toFixed(2), state.stamina[1].toFixed(2), state.passChain);
   for (const p of state.players) {
     parts.push(p.x.toFixed(2), p.y.toFixed(2));

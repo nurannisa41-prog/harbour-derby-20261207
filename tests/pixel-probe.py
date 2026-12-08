@@ -84,8 +84,13 @@ def main():
     frags = [c for c in components(mask, w, h)
              if len(c) >= 3
              and sum(1 for p in c if raw[p[1]][p[0]]) >= 3
-             and 14 <= sum(p[0] for p in c) / len(c) <= 242
-             and 45 <= sum(p[1] for p in c) / len(c) <= 145]
+             and 6 <= sum(p[0] for p in c) / len(c) <= 250
+             and 40 <= sum(p[1] for p in c) / len(c) <= 150
+             # The set-piece pill's team chip now sits in the
+             # scoreboard band (amber square at x6-10, y7-11),
+             # above the cy>=40 window; kept as a guard.
+             and not (sum(p[0] for p in c) / len(c) <= 10
+                      and sum(p[1] for p in c) / len(c) <= 14)]
     parent = list(range(len(frags)))
 
     def find(i):
@@ -156,12 +161,13 @@ def main():
         diameters.append(max(p[0] for p in pts) - min(p[0] for p in pts) + 1 if pts else 0)
     diameters.sort()
     median_d = diameters[len(diameters) // 2] if diameters else 0
-    check("cover disc diameter >=11.5px at 256 (outline-inclusive scan)", median_d >= 11.5,
+    check("cover disc diameter >=12.5px at 256 (outline-inclusive scan)", median_d >= 12.5,
           f"medianD={median_d}px diameters={diameters}")
 
     # Ball: white paneled component in flight over the right
-    # box (256-coords ~(232,119)); centre must sit clear of the
-    # touchline column (x=240) so the ball reads detached.
+    # box (256-coords ~(242,123)); its white edge must sit
+    # clear of the touchline column (x=250, pitch right
+    # 1248/5) so the ball reads detached.
     wmask = [[all(v > 235 for v in cover.getpixel((x, y))) for x in range(w)] for y in range(h)]
     ball_comps = [c for c in components(wmask, w, h)
                   if 212 <= sum(p[0] for p in c) / len(c) <= 250 and 100 <= sum(p[1] for p in c) / len(c) <= 145]
@@ -172,20 +178,20 @@ def main():
         if cw > ball_w:
             ball_w = cw
             ball_c = (sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c))
-    check("cover ball >=6px at 256 in flight over the box",
-          ball_w >= 6 and ball_c is not None and ball_c[0] <= 238,
+    check("cover ball >=8px at 256 in flight over the box",
+          ball_w >= 8 and ball_c is not None and ball_c[0] <= 246,
           f"ballW={ball_w}px centre={ball_c} comps={len(ball_comps)}")
     # Ball detachment: the white body's right edge must sit clear
-    # of the touchline column (x=240) so the ball reads airborne
-    # off the arc, not parked on the line. The delivery geometry
-    # caps this gap near 1-2px (centre 37px@1280 from the line,
-    # flight x-range 1161-1184), so the gate is >=1px of pitch
-    # green between ball white and line white.
+    # of the touchline column (x=250) so the ball reads airborne
+    # off the arc, not parked on the line. The capture holds
+    # the centre 39px@1280 from the line against a 34px ball
+    # radius, so the gate is >=1px of pitch green between ball
+    # white and line white.
     ball_gap = 0
     for c in ball_comps:
         cw = max(p[0] for p in c) - min(p[0] for p in c) + 1
         if cw == ball_w:
-            ball_gap = 240 - (max(p[0] for p in c) + 1)
+            ball_gap = 250 - (max(p[0] for p in c) + 1)
     check("cover ball white edge detached from touchline (gap>=1px)",
           ball_gap >= 1, f"edgeGap={ball_gap}px")
 
@@ -227,13 +233,14 @@ def main():
           f"delta={delta:.3f} rawDelta={raw_diff / (w * h):.3f} union={union}px")
 
     # Charge arc on F2: dark track + gold-orange filled sweep in the
-    # annulus around the shooter (carrier at 256-coords ~(82,99)).
+    # annulus around the shooter (carrier display pos 503.6,237.3
+    # at 1280 from the R3 staging, aim at the left goal).
     import math
     # Centreline sampling: walk the arc at three radii and classify
     # each sample as filled (gold-orange) or track (dark), so nearby
     # disc outlines/shadows cannot masquerade as gauge track.
-    ccx, ccy = 370.0, 468.0
-    aim = math.atan2(357 - 468.0, 80 - 370.0)
+    ccx, ccy = 503.6, 237.3
+    aim = math.atan2(426 - 237.3, 32 - 503.6)
     a0 = aim - 2.1
     track_px = filled_px = 0
     for step_i in range(90):
@@ -255,11 +262,50 @@ def main():
     # Stamina pills read at 256: per-team percentage chips flanking
     # the split bar. Gate: numeral ink >=7px tall and ink-vs-chip
     # contrast >=7:1 on both pills, both live frames.
+    def core_extent(counts, floor, contiguous=False):
+        # Glyph-core extent: indices whose ink count reaches
+        # max(floor, 50% of the peak count). Canvas-scaled PNG
+        # and JPG+LANCZOS fringes differ by 1px AA halos; the
+        # core reads identically on both paths (stamina pills:
+        # inkH=8, clearance=5px on PNG-fresh and JPG-committed
+        # alike). Rows pass contiguous=True: the glyph mass is
+        # one contiguous run, and isolated bright features
+        # outside it (a pitch line one row below the pill on
+        # canvas-scaled PNGs) are not ink. Columns stay
+        # unanchored — digit columns are naturally gappy.
+        # Gates unchanged.
+        if not counts or max(counts.values()) == 0:
+            return []
+        if contiguous:
+            idx = sorted(counts)
+            runs, run = [], [idx[0]] if counts[idx[0]] >= floor else []
+            for i in idx[1:]:
+                if counts[i] >= floor and run and i == run[-1] + 1:
+                    run.append(i)
+                elif counts[i] >= floor:
+                    if run:
+                        runs.append(run)
+                    run = [i]
+                elif run:
+                    runs.append(run)
+                    run = []
+            if run:
+                runs.append(run)
+            if not runs:
+                return []
+            pool = max(runs, key=lambda r: (len(r), sum(counts[i] for i in r)))
+        else:
+            pool = sorted(counts)
+        cut = max(floor, -(-max(counts[i] for i in pool) // 2))
+        return [i for i in pool if counts[i] >= cut]
+
     def pill_measure(img, x0, x1, y0=23, y1=33):
         ink = [img.getpixel((x, y)) for y in range(y0, y1) for x in range(x0, x1)
                if lum(img.getpixel((x, y))) > 0.5]
-        rows = [y for y in range(y0, y1)
-                if sum(1 for x in range(x0, x1) if lum(img.getpixel((x, y))) > 0.5) >= 2]
+        row_counts = {y: sum(1 for x in range(x0, x1)
+                             if lum(img.getpixel((x, y))) > 0.5)
+                      for y in range(y0, y1)}
+        rows = core_extent(row_counts, 2, contiguous=True)
         ink_h = (max(rows) - min(rows) + 1) if rows else 0
         # Median luminances: means are polluted by anti-aliased edge
         # pixels and the team-tinted pill borders inside the box.
@@ -279,16 +325,43 @@ def main():
             check(f"stamina {side} pill ink >=7px + contrast >=7:1 at 256 ({label})",
                   ink_h >= 7 and ink_px >= 10 and ratio >= 7.0,
                   f"inkH={ink_h}px inkPx={ink_px} contrast={ratio:.2f}:1")
-            # Padding clearance: ink bbox vs the team-tinted pill
-            # border columns (the leading "1" crowded the border
-            # at the old +26 padding).
-            border_target = AMBER if side == "HAR" else TEAL
-            ink_cols = [x for x in range(x0, x1)
-                        if sum(1 for y in range(23, 33) if lum(img.getpixel((x, y))) > 0.5) >= 2]
-            border_cols = [x for x in range(max(0, x0 - 3), min(256, x1 + 3))
-                           if sum(1 for y in range(23, 33) if near(img.getpixel((x, y)), border_target, 70)) >= 2]
-            if ink_cols and border_cols:
-                clearance = min(min(ink_cols) - min(border_cols), max(border_cols) - max(ink_cols))
+            # Padding clearance: ink bbox vs the pill chip's
+            # edges on its mid row (the leading "1" crowded the
+            # border at the old +26 padding). The chip run is
+            # walked from the ink outward until pitch-green or
+            # team-fill pixels: border-column counting breaks
+            # on the amber bar fill and the STAMINA bolt.
+            col_counts = {x: sum(1 for y in range(23, 33)
+                                 if lum(img.getpixel((x, y))) > 0.5)
+                          for x in range(x0, x1)}
+            ink_cols = core_extent(col_counts, 2)
+            # Chip interior walk: ink, chip fill, and neutral
+            # AA gray are interior; the team-coloured border
+            # (hue family, not a tolerance box — the box
+            # flipped on the PNG/JPG border pixel) and pitch
+            # green stop the walk. Reads identically on
+            # PNG-fresh and JPG-committed frames.
+            def border_family(px):
+                r, g, b = px
+                if side == "HAR":
+                    return r > g > b and r > 90 and (r - b) > 40
+                return g > r + 40 and b > r + 20 and g > 80
+            def interior(px):
+                green = px[1] > px[0] + 15 and px[1] > px[2] + 10 and px[0] < 90
+                if border_family(px) or green:
+                    return False
+                if lum(px) > 0.5 or lum(px) < 0.35:
+                    return True
+                return (max(px) - min(px)) < 25
+            if ink_cols:
+                mid_y = 28
+                chip_l = min(ink_cols)
+                while chip_l > 0 and interior(img.getpixel((chip_l - 1, mid_y))):
+                    chip_l -= 1
+                chip_r = max(ink_cols)
+                while chip_r < 255 and interior(img.getpixel((chip_r + 1, mid_y))):
+                    chip_r += 1
+                clearance = min(min(ink_cols) - chip_l, chip_r - max(ink_cols))
             else:
                 clearance = 0
             check(f"stamina {side} pill padding clearance >=4px at 256 ({label})",
@@ -297,25 +370,95 @@ def main():
 
     # Charge chip carries its POWER label (gold glyphs above the
     # % numerals) so the readout cannot be mistaken for a second
-    # stamina meter. Chip at 256-coords x59-89, y117-136.
-    power_px = sum(1 for y in range(117, 127) for x in range(59, 90)
+    # stamina meter. Box placed left of the carrier by the
+    # clearance solver: 256-coords x44-90, y42-63 (R3 staging).
+    power_px = sum(1 for y in range(43, 53) for x in range(44, 91)
                    if near(shape.getpixel((x, y)), GOLD, 70))
-    pct_px = sum(1 for y in range(127, 137) for x in range(59, 90)
+    pct_px = sum(1 for y in range(52, 64) for x in range(44, 91)
                  if lum(shape.getpixel((x, y))) > 0.5)
     check("charge chip POWER label + % numerals read at 256",
           power_px >= 8 and pct_px >= 10,
           f"powerPx={power_px} pctPx={pct_px}")
 
-    # CORNER pill: label-only type at 40px holds >=6px cap ink
-    # at 256 (the old "— HAR" suffix dropped out at glance).
-    corner_rows = [y for y in range(13, 26)
-                   if sum(1 for x in range(12, 56) if lum(cover.getpixel((x, y))) > 0.5) >= 3]
+    # Keycap grammar (R3INTJ): [J] PASS and [2] PRESS pills
+    # keep >=8px of air at 256 (the face-to-face keycap seam
+    # was Gemini B5 delta 2's sole artifact), and each keycap
+    # glyph (J pass, 2 formation, K charge) carries readable
+    # ink inside its cap at judge scale.
+    def is_gold_band(px):
+        return px[0] > 200 and 150 < px[1] < 225 and px[2] < 130
+
+    def is_dark_band(px):
+        return lum(px) < 0.04
+
+    pass_r = max([x for x in range(0, 90)
+                  if sum(1 for y in range(146, 156) if is_dark_band(shape.getpixel((x, y)))) >= 6],
+                 default=0)
+    badge_l = min([x for x in range(90, 256)
+                   if sum(1 for y in range(146, 156) if is_gold_band(shape.getpixel((x, y)))) >= 6],
+                  default=255)
+    pill_gap = badge_l - pass_r - 1
+    check("keycap pill gap >=8px at 256 (PASS pill to formation badge)",
+          pill_gap >= 8, f"gap={pill_gap}px passR={pass_r} badgeL={badge_l}")
+
+    def is_cream(px):
+        return px[0] > 235 and px[1] > 225 and px[2] > 195
+
+    def glyph_ink(box_cols, box_rows, glyph_test):
+        pts = [(x, y) for y in box_rows for x in box_cols
+               if glyph_test(shape.getpixel((x, y)))]
+        rows = sorted(set(y for _, y in pts))
+        return len(pts), (rows[-1] - rows[0] + 1) if rows else 0
+
+    j_px, j_h = glyph_ink(range(32, 40), range(146, 156),
+                          lambda px: lum(px) < 0.15)
+    k_px, k_h = glyph_ink(range(37, 45), range(47, 58),
+                          lambda px: lum(px) < 0.15)
+    two_px, two_h = glyph_ink(range(98, 107), range(146, 156),
+                              lambda px: px[0] > 200 and px[1] > 190 and px[2] > 150)
+    check("keycap glyphs read at 256 (J/2/K ink in cap)",
+          j_px >= 6 and j_h >= 5 and k_px >= 8 and k_h >= 5
+          and two_px >= 3 and two_h >= 4,
+          f"J px={j_px} h={j_h} | 2 px={two_px} h={two_h} | K px={k_px} h={k_h}")
+
+    # CORNER pill in the scoreboard band: pill rect x16..~310,
+    # y11..67 at 1280 -> cols 3..62, rows 2..15 at 256; label
+    # ink starts x48 (col 9.6). Air to the score pill is
+    # measured ink-to-ink between the two measured pill rects
+    # (last CORNER ink col -> first score-pill ink col): the
+    # old fixed-column bright-count gate tripped on JPEG
+    # ringing halos (lum 0.3-0.5, 1px) beside the pill
+    # borders on the committed-JPG path while real ink air
+    # measured 13-16px. Gate stays >=10px of ink air, plus no
+    # ink run (>=2 cols at lum>0.5) inside the air span.
+    corner_rows = [y for y in range(3, 16)
+                   if sum(1 for x in range(9, 63) if lum(cover.getpixel((x, y))) > 0.5) >= 3]
     corner_ink_h = (max(corner_rows) - min(corner_rows) + 1) if corner_rows else 0
-    corner_px = sum(1 for y in range(13, 26) for x in range(12, 56)
+    corner_px = sum(1 for y in range(3, 16) for x in range(9, 63)
                     if lum(cover.getpixel((x, y))) > 0.5)
-    check("CORNER pill ink >=6px cap at 256",
-          corner_ink_h >= 6 and corner_px >= 15,
-          f"inkH={corner_ink_h}px inkPx={corner_px}")
+    # Ink edges measured inside each pill's own rect (CORNER
+    # pill cols 3..62, score pill from col 72): searching
+    # wider lets JPEG border halos (cols 69-70) pose as
+    # CORNER ink. Text ink measures 52 -> 74 (21px air) on
+    # both PNG and JPG paths.
+    corner_ink_r = max([x for x in range(9, 63)
+                        if sum(1 for y in range(3, 16) if lum(cover.getpixel((x, y))) > 0.5) >= 2],
+                       default=0)
+    score_ink_l = min([x for x in range(63, 90)
+                       if sum(1 for y in range(2, 13) if lum(cover.getpixel((x, y))) > 0.5) >= 2],
+                      default=90)
+    corner_air = score_ink_l - corner_ink_r - 1
+    # Ink-run scan rows 3..9 (pill ink rows above title L1,
+    # whose gold stems legitimately occupy cols 70+ at rows
+    # 10..17) and excludes the 3 cols beside the score
+    # border, where JPEG halo from the border stroke sits.
+    corner_air_ink = sum(1 for y in range(3, 10)
+                         for x in range(corner_ink_r + 1, score_ink_l - 3)
+                         if lum(cover.getpixel((x, y))) > 0.5
+                         and lum(cover.getpixel((x + 1, y))) > 0.5)
+    check("CORNER pill ink >=7px cap + >=10px ink air to score pill at 256",
+          corner_ink_h >= 7 and corner_px >= 15 and corner_air >= 10 and corner_air_ink == 0,
+          f"inkH={corner_ink_h}px inkPx={corner_px} inkR={corner_ink_r} scoreL={score_ink_l} air={corner_air}px airInkRuns={corner_air_ink}")
 
     # Micro-glyph class (fix7): judged separators are drawn
     # geometry. A separator dot reads at 256 as a compact light
@@ -338,6 +481,79 @@ def main():
         cols = [x for x in range(x0, x1) if lum(img.getpixel((x, y))) > t]
         return (max(cols) - min(cols) + 1) if cols else 0
 
+    def light_runs(img, y, x0, x1, t=0.1):
+        runs = []
+        s = None
+        for x in range(x0, x1):
+            if lum(img.getpixel((x, y))) > t:
+                if s is None:
+                    s = x
+            elif s is not None:
+                runs.append((s, x - 1))
+                s = None
+        if s is not None:
+            runs.append((s, x1 - 1))
+        return runs
+
+    def find_dot_run(img, y, x0, x1, min_gap=2):
+        # A separator dot (r=9 at 1280) reads as an isolated
+        # light run 2-6px wide with dark gaps to the nearest
+        # glyph runs on both sides. Returns (a, b, gapL, gapR)
+        # of the best candidate (widest gaps), or None.
+        runs = light_runs(img, y, x0, x1)
+        best = None
+        for i, (a, b) in enumerate(runs):
+            if not (2 <= b - a + 1 <= 6):
+                continue
+            gap_l = a - runs[i - 1][1] - 1 if i > 0 else 99
+            gap_r = runs[i + 1][0] - b - 1 if i + 1 < len(runs) else 99
+            if gap_l >= min_gap and gap_r >= min_gap:
+                score = min(gap_l, gap_r)
+                if best is None or score > best[4]:
+                    best = (a, b, gap_l, gap_r, score)
+        return best[:4] if best else None
+
+    def find_dot_run2(img, y, x0, x1, min_gap=1):
+        # Dot discriminator vs mid-height glyph fragments
+        # (en-dashes, digit waists): a round dot appears at a
+        # consistent x-range across rows y-1..y+1 and is
+        # absent at rows y-4 and y+4, where glyph stems and
+        # cap rows still carry ink. Span = widest run across
+        # the three centre rows. Returns (a, b, gapL, gapR).
+        def overlap(runs, a, b):
+            return any(not (rb < a - 1 or ra > b + 1) for (ra, rb) in runs)
+        runs = light_runs(img, y, x0, x1)
+        best = None
+        for i, (a, b) in enumerate(runs):
+            if not (2 <= b - a + 1 <= 6):
+                continue
+            if not overlap(light_runs(img, y - 1, x0, x1), a, b):
+                continue
+            if not overlap(light_runs(img, y + 1, x0, x1), a, b):
+                continue
+            if overlap(light_runs(img, y - 4, x0, x1), a, b):
+                continue
+            if overlap(light_runs(img, y + 4, x0, x1), a, b):
+                continue
+            gap_l = a - runs[i - 1][1] - 1 if i > 0 else 99
+            gap_r = runs[i + 1][0] - b - 1 if i + 1 < len(runs) else 99
+            if gap_l < min_gap or gap_r < min_gap:
+                continue
+            span = b - a + 1
+            for yy in (y - 1, y + 1):
+                for (ra, rb) in light_runs(img, yy, x0, x1):
+                    if not (rb < a - 1 or ra > b + 1):
+                        span = max(span, rb - ra + 1)
+            # Edge gaps (99) cap at 3 and ties break toward
+            # the window centre, so a glyph fragment at the
+            # window edge cannot outscore the centred dot.
+            score = min(gap_l, gap_r, 3) * 100 - abs((a + b) / 2 - (x0 + x1) / 2)
+            if best is None or score > best[4]:
+                best = (a, b, gap_l, gap_r, score, span)
+        if best is None:
+            return None
+        return (best[0], best[0] + best[5] - 1, best[2], best[3])
+
     def dark_run(img, y, x_from, step):
         n = 0
         x = x_from
@@ -346,43 +562,162 @@ def main():
             x += step
         return n
 
-    # Weather chip: 44px segments hold a 6px ink band; the dot
-    # sits at x29-31 with dark air at 27-28 and 32; the chip
-    # stops short of the scoreboard pill (x72 at 256).
-    wx_rows = [y for y in range(1, 14)
-               if sum(1 for x in range(3, 72) if lum(cover.getpixel((x, y))) > 0.5) >= 3]
-    wx_ink_h = (max(wx_rows) - min(wx_rows) + 1) if wx_rows else 0
-    wx_dot = dot_reads(cover, range(6, 9), (29, 30, 31), (27, 28, 32))
-    wx_span = dot_span(cover, 7, 28, 33)
-    wx_gap = sum(1 for y in range(1, 14) for x in range(71, 74) if lum(cover.getpixel((x, y))) > 0.3)
-    check("weather chip ink >=6px + drawn dot reads (span>=3px) + clears scoreboard pill at 256",
-          wx_ink_h >= 6 and wx_dot >= 2 and wx_span >= 3 and wx_gap == 0,
-          f"inkH={wx_ink_h}px dotRows={wx_dot} dotSpan={wx_span}px gapBright={wx_gap}")
+    # Weather token chip (right chrome): chip rect y2..98 at
+    # 720 -> rows 0..21 at 256; kind baseline 28 (ink rows
+    # ~2..8), token baseline 72 (ink rows ~11..18). Windows
+    # narrowed to the chip rect (the old token window rows
+    # 12..24 caught title-L2 ink at rows 22+ and inflated the
+    # token ink height). Air to the score pill measured
+    # ink-to-ink like the CORNER gate: fixed-column
+    # bright-counts tripped on JPEG ringing beside the chip
+    # border while real ink air measured ~15px.
+    def ink_band_h(img, y0, y1, x0, x1, t=0.5):
+        rows = [y for y in range(y0, y1)
+                if sum(1 for x in range(x0, x1) if lum(img.getpixel((x, y))) > t) >= 3]
+        return (max(rows) - min(rows) + 1) if rows else 0
+    wx_kind_h = ink_band_h(cover, 1, 11, 199, 251)
+    wx_tok_h = ink_band_h(cover, 11, 22, 199, 251, t=0.32)
+    # Ink edges: score text ink ends col 182; chip token ink
+    # starts col 198 (token band rows 11..19, searched from
+    # col 192 so title-L1 ink at cols ~186-190 rows 10..17
+    # cannot pose as chip ink). Ink air 15px both paths.
+    score_ink_r = max([x for x in range(170, 192)
+                       if sum(1 for y in range(2, 13) if lum(cover.getpixel((x, y))) > 0.5) >= 2],
+                      default=170)
+    wx_ink_l = min([x for x in range(192, 220)
+                    if sum(1 for y in range(11, 20) if lum(cover.getpixel((x, y))) > 0.5) >= 2],
+                   default=220)
+    wx_air = wx_ink_l - score_ink_r - 1
+    check("weather token chip: kind + token ink >=7px each + >=10px ink air to score pill at 256",
+          wx_kind_h >= 7 and wx_tok_h >= 7 and wx_air >= 10,
+          f"kindInkH={wx_kind_h}px tokenInkH={wx_tok_h}px scoreR={score_ink_r} wxL={wx_ink_l} air={wx_air}px")
 
-    # Cover subtitle: 50px segments, dot at x117-118.
-    sub_rows = [y for y in range(25, 38)
-                if sum(1 for x in range(55, 206) if lum(cover.getpixel((x, y))) > 0.5) >= 3]
-    sub_ink_h = (max(sub_rows) - min(sub_rows) + 1) if sub_rows else 0
-    sub_dot = dot_reads(cover, range(30, 33), (117, 118), (114, 115, 116, 119, 120, 121))
-    check("cover subtitle ink >=7px + drawn dot reads at 256",
-          sub_ink_h >= 7 and sub_dot >= 2,
-          f"inkH={sub_ink_h}px dotRows={sub_dot}")
+    # Title: two stroked text lines over the pitch (L1
+    # "HARBOUR DERBY / 5V5" big, L2 "3 SET PIECES / 3
+    # WEATHERS / GOLDEN GOAL"), each >=7px ink rows with
+    # drawn-dot separators located dynamically per line.
+    # Muse2 margin targets: title->subtitle gap >=3 rows,
+    # chrome (scoreboard + title, i.e. title bottom ink
+    # row - 1) <=28 rows, pitch >=112 rows.
+    def line_bands(y0, y1):
+        rows = [y for y in range(y0, y1)
+                if sum(1 for x in range(70, 190) if lum(cover.getpixel((x, y))) > 0.45) >= 3]
+        bands = []
+        for y in rows:
+            if bands and y - bands[-1][1] <= 1:
+                bands[-1][1] = y
+            else:
+                bands.append([y, y])
+        return bands
+    title_bands = line_bands(10, 34)
+    title_ink = [b[1] - b[0] + 1 for b in title_bands[:2]]
+    title_gap = (title_bands[1][0] - title_bands[0][1] - 1) if len(title_bands) >= 2 else 0
+    title_bottom = title_bands[1][1] if len(title_bands) >= 2 else 999
+    # Dot probe rows derive from the measured line bands:
+    # scan band rows (dot centre sits ~2 rows below the ink
+    # midpoint) so locator rows track layout trims.
+    def find_dot_in_band(band, x0, x1):
+        if not band:
+            return None
+        mid = (band[0] + band[1]) // 2
+        for y in [mid + 2, mid + 1, mid + 3, mid, mid - 1]:
+            if band[0] + 2 <= y <= band[1] - 2:
+                hit = find_dot_run2(cover, y, x0, x1)
+                if hit:
+                    return hit
+        return None
+    l1d = find_dot_in_band(title_bands[0] if title_bands else None, 140, 185)
+    l2d = find_dot_in_band(title_bands[1] if len(title_bands) >= 2 else None, 80, 104)
+    l2d2 = find_dot_in_band(title_bands[1] if len(title_bands) >= 2 else None, 146, 172)
+    # Binding gap definition (re-locked): blank rows from
+    # subtitle bottom ink +1 to the first row containing
+    # non-pitch ink, full-width scan. Pitch lines are
+    # pitch-surface ink and do NOT stop the gap (touchlines
+    # at cols ~6/249 run 1px wide at 256); only player discs
+    # (kit colours), ball, text and UI stop it. A row stops
+    # the gap on any kit pixel or a >=3px run of text-bright
+    # pixels (glyph stems/ball runs; a 1-2px line never
+    # forms a 3px run). Binding measure: disc sliver at row
+    # 43 -> gap 15.
+    def row_has_ink(y):
+        # Kit masks widened to the goal-counter hue boxes so
+        # the dark teal disc sliver at row 43 (px ~87,108,93,
+        # 4px contiguous run) stops the gap: binding gap 15,
+        # not the 24 a tight mask reports (solid-disc row
+        # 52). A >=3px contiguous kit run is required so lone
+        # halfway-line AA / rain-sheen pixels (rows 29-42,
+        # all isolated) cannot stop the gap.
+        run = 0
+        kit_run = 0
+        for x in range(256):
+            px = cover.getpixel((x, y))
+            if (px[0] >= 160 and px[0] > px[1] + 30 and px[2] <= 130) or \
+               (px[1] >= 80 and px[1] > px[0] + 20 and px[0] <= 130):
+                kit_run += 1
+                if kit_run >= 3:
+                    return True
+            else:
+                kit_run = 0
+            run = run + 1 if lum(px) > 0.45 else 0
+            if run >= 3:
+                return True
+        return False
+    gap_rows = 0
+    first_ink_row = -1
+    if title_bottom < 900:
+        for y in range(title_bottom + 1, 80):
+            if row_has_ink(y):
+                first_ink_row = y
+                break
+            gap_rows += 1
+    check("title: 2 lines ink >=7px + drawn dots read + subtitle->pitch gap >=3 clean rows at 256",
+          len(title_ink) == 2 and min(title_ink) >= 7 and gap_rows >= 3
+          and l1d and l2d and l2d2,
+          f"inkBands={title_ink} gapRows={gap_rows} firstInkRow={first_ink_row} "
+          f"lineGap={title_gap} bands={title_bands[:2]} dots=({l1d},{l2d},{l2d2})")
 
-    # Goal delta chevron: 10px vertical span in x105-114, tip
-    # reaching x112 on the middle rows, arms back at x<=108 on
-    # the top/bottom rows — a ">" signature, not a hyphen.
-    chev_rows = [y for y in range(59, 74)
-                 if any(is_light(goal, x, y) for x in range(105, 115))]
+    # Muse2 chrome/pitch gates: chrome = scoreboard rows +
+    # title rows = title bottom ink row - 1 (their 52 =
+    # card bottom row 53 - 1); pitch = green-row extent.
+    def is_green(px):
+        return px[1] > px[0] + 15 and px[1] > px[2] + 10 and px[0] < 90
+    pitch_rows = [y for y in range(h)
+                  if sum(1 for x in range(20, 236) if is_green(cover.getpixel((x, y)))) >= 40]
+    chrome_rows = title_bottom - 1
+    pitch_h_rows = (pitch_rows[-1] - pitch_rows[0] + 1) if pitch_rows else 0
+    check("cover dominance: chrome <=28 rows + pitch >=112 rows at 256",
+          chrome_rows <= 28 and pitch_h_rows >= 112,
+          f"chromeRows={chrome_rows} pitchRows={pitch_h_rows} firstGreenRow={pitch_rows[0] if pitch_rows else '-'} titleBottomRow={title_bottom}")
+
+    # Goal delta chevron: located dynamically in the subtitle
+    # band (GOAL_SUBTITLE y256-316 at 1280 -> rows 57-70).
+    # The ">" signature: tip reaching right on the middle
+    # rows, arms back on the top/bottom rows. R3 buy-back:
+    # tip-arm clearance >=5px (R2 measured exactly 3).
+    chev_rows = [y for y in range(54, 72)
+                 if any(is_light(goal, x, y) for x in range(80, 115))]
     chev_span = (max(chev_rows) - min(chev_rows) + 1) if chev_rows else 0
-    chev_tip = max([x for y in range(64, 68) for x in range(105, 115) if is_light(goal, x, y)] or [0])
-    chev_arm_top = max([x for y in (61, 62) for x in range(105, 115) if is_light(goal, x, y)] or [999])
-    chev_arm_bot = max([x for y in (69, 70) for x in range(105, 115) if is_light(goal, x, y)] or [999])
-    goal_dot = dot_reads(goal, range(64, 68), (132, 133), (130, 135, 136))
-    goal_span = dot_span(goal, 66, 131, 136)
-    check("goal chevron > signature (span>=8, tip>=110, tip-arm>=3, arms<=109) + drawn dot (span>=3px) at 256",
-          chev_span >= 8 and chev_tip >= 110 and chev_tip - max(chev_arm_top, chev_arm_bot) >= 3
-          and chev_arm_top <= 109 and chev_arm_bot <= 109 and goal_dot >= 1 and goal_span >= 3,
-          f"span={chev_span}px tipX={chev_tip} armTop={chev_arm_top} armBot={chev_arm_bot} dotRows={goal_dot} dotSpan={goal_span}px")
+    # Chevron isolated from the subtitle text: the arm rows
+    # (56-58 top, 67-69 bottom) are text-free (subtitle cap
+    # rows are 59-66), so the arm columns come from those
+    # rows; the tip is the rightmost light column reachable
+    # contiguously from the arm on the middle rows (the "2"
+    # glyph sits behind a dark gap and cannot extend it).
+    arm_top_xs = [x for y in (56, 57, 58) for x in range(80, 115) if is_light(goal, x, y)]
+    arm_lo = min(arm_top_xs) if arm_top_xs else 0
+    chev_arm_top = max([x for y in (56, 57, 58) for x in range(arm_lo, arm_lo + 14) if is_light(goal, x, y)] or [999])
+    chev_arm_bot = max([x for y in (67, 68, 69) for x in range(arm_lo, arm_lo + 14) if is_light(goal, x, y)] or [999])
+    # Tip window: chevron depth 48px at 1280 = 9.6px at 256,
+    # and the "2" glyph starts >=6px past the tip (chevGap
+    # 30px), so [arm_lo+4, arm_lo+13] holds the tip only.
+    chev_tip = max([x for y in (62, 63, 64) for x in range(arm_lo + 4, arm_lo + 14) if is_light(goal, x, y)] or [0])
+    gd = find_dot_run2(goal, 64, 105, 150)
+    goal_dot_x = gd[0] if gd else -1
+    goal_span = (gd[1] - gd[0] + 1) if gd else 0
+    check("goal chevron > signature (span>=10, tip-arm>=5 R3 buy-back) + drawn dot (span>=3px) at 256",
+          chev_span >= 10 and chev_tip - max(chev_arm_top, chev_arm_bot) >= 5
+          and gd and goal_span >= 3,
+          f"span={chev_span}px tipX={chev_tip} armTop={chev_arm_top} armBot={chev_arm_bot} dot={gd} dotSpan={goal_span}px")
 
     # Teal vs both pitch stripes (sample stripe bands inside the pitch).
     teal_px = [cover.getpixel((x, y)) for y in range(h) for x in range(w) if near(cover.getpixel((x, y)), TEAL, 50)]
@@ -427,10 +762,15 @@ def main():
     # Goal: 10 countable discs behind the GOAL bundle. Same
     # component method as the cover (dilate, fragment merge by
     # centre distance), with hue-widened kit masks: downscale
-    # overshoot pushes tide green past the cover box. Rendered
-    # discs sit >=15px apart centre-to-centre, so confetti
-    # fragments cannot bridge cores; isolated confetti groups
-    # fail the disc-shape filter on area.
+    # overshoot pushes tide green past the cover box. Fragment
+    # floor matches the cover counter (len>=3, raw>=3) so the
+    # celebration confetti surfaces as a fragment instead of
+    # hiding behind thresholds; confetti pieces spawn around
+    # the ball, so groups centred inside a ball-anchored
+    # exclusion zone are confetti, not discs (muse2 counted
+    # the piece at ~(12,66) as an 11th disc). The zone is
+    # guarded: an excluded group with disc-core stats fails
+    # the probe, so the exclusion can never eat a real disc.
     def is_amber_g(px):
         return px[0] >= 175 and 110 <= px[1] <= 205 and px[2] <= 115 and px[0] > px[1] + 40
 
@@ -442,10 +782,10 @@ def main():
     gmask2 = [[any(graw[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2)) for xx in range(max(0, x - 1), min(w, x + 2)))
                for x in range(w)] for y in range(h)]
     gfrags = [c for c in components(gmask2, w, h)
-              if len(c) >= 10
-              and sum(1 for p in c if graw[p[1]][p[0]]) >= 5
-              and 10 <= sum(p[0] for p in c) / len(c) <= 245
-              and 50 <= sum(p[1] for p in c) / len(c) <= 122]
+              if len(c) >= 3
+              and sum(1 for p in c if graw[p[1]][p[0]]) >= 3
+              and 6 <= sum(p[0] for p in c) / len(c) <= 250
+              and 50 <= sum(p[1] for p in c) / len(c) <= 130]
     gparent = list(range(len(gfrags)))
 
     def gfind(i):
@@ -457,7 +797,11 @@ def main():
     gcents = [(sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c)) for c in gfrags]
     for i in range(len(gfrags)):
         for j in range(i + 1, len(gfrags)):
-            if (gcents[i][0] - gcents[j][0]) ** 2 + (gcents[i][1] - gcents[j][1]) ** 2 <= 49:
+            # Merge radius 12px: the diving keeper's stretched
+            # ellipse splits into fragments ~20px apart at the
+            # R3 disc scale, while distinct displayed discs sit
+            # >=18px apart centre-to-centre.
+            if (gcents[i][0] - gcents[j][0]) ** 2 + (gcents[i][1] - gcents[j][1]) ** 2 <= 144:
                 gparent[gfind(i)] = gfind(j)
     ggroups = {}
     for i, c in enumerate(gfrags):
@@ -466,18 +810,204 @@ def main():
     def disc_like(c):
         bw = max(p[0] for p in c) - min(p[0] for p in c) + 1
         bh = max(p[1] for p in c) - min(p[1] for p in c) + 1
+        raw = sum(1 for p in c if graw[p[1]][p[0]])
         # Width ceiling 28 admits the diving keeper's rotated
         # ellipse (~26px bbox); merged disc pairs run >=30.
-        return (25 <= len(c) <= 320 and 7 <= bw <= 28 and 7 <= bh <= 24
+        # Raw kit-core floor 15: every real disc carries >=23
+        # raw kit px at 256 on both PNG and committed-JPG
+        # paths, while JPEG-grown UI/confetti fragments carry
+        # <=14 (badge-corner fragment raw=5, confetti raw=14).
+        return (25 <= len(c) <= 320 and raw >= 15 and 7 <= bw <= 28 and 7 <= bh <= 24
                 and len(c) / (bw * bh) >= 0.3
-                and 10 <= sum(p[0] for p in c) / len(c) <= 245
-                and 50 <= sum(p[1] for p in c) / len(c) <= 122)
+                and 6 <= sum(p[0] for p in c) / len(c) <= 250
+                and 50 <= sum(p[1] for p in c) / len(c) <= 130)
 
-    gcenters = [(round(sum(p[0] for p in c) / len(c)), round(sum(p[1] for p in c) / len(c)))
-                for c in ggroups.values() if disc_like(c)]
+    # Ball anchor: densest 7x7 white window in the scoring
+    # mouth band (ball rests in the net at the goal capture;
+    # net mesh alone never packs 7x7 white). Exclusion zone
+    # radius 16px: the confetti cluster centroid sits ~11px
+    # from the ball, the nearest real disc ~32px.
+    def is_white_g(px):
+        return all(v > 235 for v in px)
+
+    ball_best = (0, 0, 0)
+    for by in range(50, 120):
+        for bx in range(0, 40):
+            n = sum(1 for y in range(by - 3, by + 4) for x in range(bx - 3, bx + 4)
+                    if 0 <= x < w and 0 <= y < h and is_white_g(goal.getpixel((x, y))))
+            if n > ball_best[0]:
+                ball_best = (n, bx, by)
+    ball_c = (ball_best[1], ball_best[2])
+    EXCL_R = 16
+
+    def disc_core(c):
+        # A real disc core: dense raw kit pixels in a
+        # near-square, well-filled bbox. Confetti groups
+        # (raw<=~5, bbox<=5px) never qualify.
+        bw = max(p[0] for p in c) - min(p[0] for p in c) + 1
+        bh = max(p[1] for p in c) - min(p[1] for p in c) + 1
+        raw = sum(1 for p in c if graw[p[1]][p[0]])
+        return raw >= 25 and min(bw, bh) >= 9 and len(c) / (bw * bh) >= 0.65
+
+    # GOAL_BADGE rect (render.js GOAL_BADGE x332 y564 w616
+    # h78 at 1280x720 -> cols 66..190, rows 125..143 at
+    # 256): the route badge is UI ink in the counter band's
+    # bottom rows; on the committed-JPG path its top-left
+    # corner pocket splits into a disc-shaped fragment at
+    # ~(79,128) (muse1's 11th disc). Groups centred inside
+    # the badge rect are badge ink, excluded under the same
+    # disc-core guard as the confetti zone: a real disc
+    # inside the badge rect fails the probe (the badge
+    # clearance checks already assert discs stay clear).
+    BADGE = (66, 190, 125, 143)
+    gcenters = []
+    gexcluded = []
+    gcore_in_zone = []
+    gbadge = []
+    gcore_in_badge = []
+    for c in ggroups.values():
+        cx = sum(p[0] for p in c) / len(c)
+        cy = sum(p[1] for p in c) / len(c)
+        if BADGE[0] <= cx <= BADGE[1] and BADGE[2] <= cy <= BADGE[3]:
+            gbadge.append((round(cx, 1), round(cy, 1), len(c),
+                           sum(1 for p in c if graw[p[1]][p[0]])))
+            if disc_core(c):
+                gcore_in_badge.append((round(cx, 1), round(cy, 1)))
+        elif (cx - ball_c[0]) ** 2 + (cy - ball_c[1]) ** 2 <= EXCL_R ** 2:
+            gexcluded.append((round(cx, 1), round(cy, 1), len(c),
+                              sum(1 for p in c if graw[p[1]][p[0]])))
+            if disc_core(c):
+                gcore_in_zone.append((round(cx, 1), round(cy, 1)))
+        elif disc_like(c):
+            gcenters.append((round(cx), round(cy)))
+    gcenters.sort()
+    check("goal confetti exclusion: ball zone holds no disc-core group",
+          ball_best[0] >= 20 and len(gcore_in_zone) == 0,
+          f"ball={ball_c} white7x7={ball_best[0]} exclR={EXCL_R}px excluded={gexcluded} discCoreInZone={gcore_in_zone}")
+    check("goal badge exclusion: GOAL_BADGE rect holds no disc-core group",
+          len(gcore_in_badge) == 0,
+          f"badge={BADGE} badgeInk={gbadge} discCoreInBadge={gcore_in_badge}")
     check("goal 10 countable discs at 256 (bundle occludes none)",
           len(gcenters) == 10,
           f"discs={len(gcenters)} centers={gcenters}")
+
+    # Shape: 10 countable discs — the charge box is placed by
+    # clearance solver so it occludes none (B2 countability
+    # FAIL: the fixed below-carrier box hid two teal discs).
+    # Amber mask tightened to the kit core so the gauge arc
+    # (#FFB03D segments) cannot bridge the carrier disc to
+    # its neighbour; fragments centred inside the charge
+    # box (x44-90, y42-63 — label glyphs, solver-guaranteed
+    # disc-free) are excluded.
+    def is_amber_s(px):
+        return 210 <= px[0] <= 250 and 140 <= px[1] <= 185 and 35 <= px[2] <= 85
+    sraw = [[is_amber_s(shape.getpixel((x, y))) or is_teal(shape.getpixel((x, y)))
+             for x in range(w)] for y in range(h)]
+    smask = [[any(sraw[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2)) for xx in range(max(0, x - 1), min(w, x + 2)))
+              for x in range(w)] for y in range(h)]
+    sfrags = [c for c in components(smask, w, h)
+              if len(c) >= 3
+              and sum(1 for p in c if sraw[p[1]][p[0]]) >= 3
+              and 6 <= sum(p[0] for p in c) / len(c) <= 250
+              and 40 <= sum(p[1] for p in c) / len(c) <= 140
+              and not (42 <= sum(p[0] for p in c) / len(c) <= 92
+                       and 40 <= sum(p[1] for p in c) / len(c) <= 65)]
+    sparent = list(range(len(sfrags)))
+
+    def sfind(i):
+        while sparent[i] != i:
+            sparent[i] = sparent[sparent[i]]
+            i = sparent[i]
+        return i
+
+    scents = [(sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c)) for c in sfrags]
+    for i in range(len(sfrags)):
+        for j in range(i + 1, len(sfrags)):
+            if (scents[i][0] - scents[j][0]) ** 2 + (scents[i][1] - scents[j][1]) ** 2 <= 49:
+                sparent[sfind(i)] = sfind(j)
+    sgroups = {}
+    for i, c in enumerate(sfrags):
+        sgroups.setdefault(sfind(i), []).extend(c)
+    scomps = list(sgroups.values())
+    scenters = [(round(sum(p[0] for p in c) / len(c)), round(sum(p[1] for p in c) / len(c)))
+                for c in scomps if len(c) >= 10]
+    check("shape 10 countable discs at 256 (charge box occludes none)",
+          len(scenters) == 10,
+          f"discs={len(scenters)} centers={scenters}")
+
+    # Fulltime: 10 countable discs — both teams line up in
+    # flank columns beside the summary card (displayPositions
+    # FT staging) instead of hiding behind the opaque modal
+    # (Gemini B2 countability FAIL: only 2 keepers visible).
+    # Count disc-shaped kit groups in the flank bands (card
+    # spans x30-226 at 256). Guards police the card border,
+    # where a real hazard would live: every counted disc
+    # keeps >=4px of bbox air to the card rect, and no
+    # uncounted disc-core group may sit in a flank band (an
+    # 11th disc cannot hide there). Card-interior kit ink is
+    # text (gold/teal headers, stats) behind an opaque card,
+    # so interior groups are not disc evidence either way.
+    fraw = [[is_amber(ft.getpixel((x, y))) or is_teal(ft.getpixel((x, y)))
+             for x in range(w)] for y in range(h)]
+    fmask = [[any(fraw[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2)) for xx in range(max(0, x - 1), min(w, x + 2)))
+              for x in range(w)] for y in range(h)]
+    ffrags = [c for c in components(fmask, w, h)
+              if len(c) >= 3
+              and sum(1 for p in c if fraw[p[1]][p[0]]) >= 3
+              and 20 <= sum(p[1] for p in c) / len(c) <= 150]
+    fparent = list(range(len(ffrags)))
+
+    def ffind(i):
+        while fparent[i] != i:
+            fparent[i] = fparent[fparent[i]]
+            i = fparent[i]
+        return i
+
+    fcens = [(sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c)) for c in ffrags]
+    for i in range(len(ffrags)):
+        for j in range(i + 1, len(ffrags)):
+            if (fcens[i][0] - fcens[j][0]) ** 2 + (fcens[i][1] - fcens[j][1]) ** 2 <= 49:
+                fparent[ffind(i)] = ffind(j)
+    fgroups = {}
+    for i, c in enumerate(ffrags):
+        fgroups.setdefault(ffind(i), []).extend(c)
+
+    def fdisc_core(c):
+        bw = max(p[0] for p in c) - min(p[0] for p in c) + 1
+        bh = max(p[1] for p in c) - min(p[1] for p in c) + 1
+        raw = sum(1 for p in c if fraw[p[1]][p[0]])
+        return raw >= 25 and min(bw, bh) >= 9 and len(c) / (bw * bh) >= 0.65
+
+    def fdisc_like(c):
+        bw = max(p[0] for p in c) - min(p[0] for p in c) + 1
+        bh = max(p[1] for p in c) - min(p[1] for p in c) + 1
+        raw = sum(1 for p in c if fraw[p[1]][p[0]])
+        return (25 <= len(c) <= 320 and raw >= 15 and 7 <= bw <= 28 and 7 <= bh <= 24
+                and len(c) / (bw * bh) >= 0.3)
+
+    fcenters = []
+    fborder_air = 999
+    funknown_core = []
+    for c in fgroups.values():
+        cx = sum(p[0] for p in c) / len(c)
+        cy = sum(p[1] for p in c) / len(c)
+        if cx > 27 and cx < 229:
+            continue
+        if fdisc_like(c):
+            fcenters.append((round(cx), round(cy)))
+            if cx <= 27:
+                fborder_air = min(fborder_air, 30 - (max(p[0] for p in c) + 1))
+            else:
+                fborder_air = min(fborder_air, min(p[0] for p in c) - 227)
+        elif fdisc_core(c):
+            funknown_core.append((round(cx), round(cy)))
+    fcenters.sort()
+    check("fulltime line-up discs keep >=4px air to the card border, no uncounted disc-core in flanks",
+          fborder_air >= 4 and len(funknown_core) == 0,
+          f"borderAir={fborder_air}px uncountedCore={funknown_core}")
+    check("fulltime 10 countable discs at 256 (line-up flanks the card)",
+          len(fcenters) == 10,
+          f"discs={len(fcenters)} centers={fcenters}")
 
     # Goal: GK zone teal distinctness.
     zone_teal = sum(1 for y in range(55, 116) for x in range(0, 61) if near(goal.getpixel((x, y)), TEAL, 70))
@@ -517,41 +1047,48 @@ def main():
     check("goal orphan surge bar px == 0", orphan == 0, f"orphanAmberPx={orphan}")
 
     # FT: badge ink + 3 ledger text rows.
-    ft_rows = [y for y in range(48, 70) if any(near(ft.getpixel((x, y)), DARK, 60) for x in range(60, 196))]
+    ft_rows = [y for y in range(44, 66) if any(near(ft.getpixel((x, y)), DARK, 60) for x in range(60, 196))]
     ft_ink = (max(ft_rows) - min(ft_rows) + 1) if ft_rows else 0
     check("FT PLACED badge ink >= 10px at 256", ft_ink >= 10, f"ink={ft_ink}px")
-    ledger_bands = []
-    in_band = False
-    # Ledger rows sit below the side-by-side route pills
-    # (256-rows ~76/94/112); stats and MOTM rows follow at
-    # ~123/132 and are counted separately.
-    for y in range(70, 118):
-        light = sum(1 for x in range(40, 216) if lum(ft.getpixel((x, y))) > 0.5)
-        if light >= 12 and not in_band:
-            ledger_bands.append(y)
-            in_band = True
-        elif light < 12:
-            in_band = False
-    check("FT ledger = 3 text rows at 256", len(ledger_bands) == 3, f"rows={len(ledger_bands)} at y={ledger_bands}")
-    stat_bands = []
-    in_band = False
-    for y in range(118, 136):
-        light = sum(1 for x in range(40, 216) if lum(ft.getpixel((x, y))) > 0.5)
-        if light >= 12 and not in_band:
-            stat_bands.append(y)
-            in_band = True
-        elif light < 12:
-            in_band = False
-    check("FT stats + MOTM = 2 text rows at 256", len(stat_bands) == 2, f"rows={len(stat_bands)} at y={stat_bands}")
+    # Two-column named ledger below the route pills: team
+    # headers (~72), two scorer rows (~82/92) and the GG
+    # line (~107); stats and MOTM follow at ~120/130. Cream
+    # band scan (lum>0.4) counts scorer/GG rows; the
+    # amber/teal headers are counted by kit-colour pixels
+    # (blended cream AA falls inside wide near() tolerances,
+    # so colour counting cannot share the band scan).
+    def text_bands(y0, y1, min_px=12):
+        rows = []
+        for y in range(y0, y1):
+            n = sum(1 for x in range(40, 216) if lum(ft.getpixel((x, y))) > 0.4)
+            if n >= min_px:
+                rows.append(y)
+        bands = []
+        for y in rows:
+            if bands and y - bands[-1][1] <= 2:
+                bands[-1][1] = y
+            else:
+                bands.append([y, y])
+        return bands
+    ledger_bands = text_bands(75, 114)
+    har_hdr = sum(1 for y in range(66, 77) for x in range(60, 100)
+                  if near(ft.getpixel((x, y)), AMBER, 80))
+    fer_hdr = sum(1 for y in range(66, 77) for x in range(160, 196)
+                  if near(ft.getpixel((x, y)), TEAL, 80))
+    check("FT ledger = headers + 2 scorer rows + GG at 256",
+          len(ledger_bands) == 3 and har_hdr >= 15 and fer_hdr >= 15,
+          f"creamRows={len(ledger_bands)} at y={[b[0] for b in ledger_bands]} harHdrPx={har_hdr} ferHdrPx={fer_hdr}")
+    stat_bands = text_bands(114, 135)
+    check("FT stats + MOTM = 2 text rows at 256", len(stat_bands) == 2, f"rows={len(stat_bands)} at y={[b[0] for b in stat_bands]}")
 
     # Ink heights: ledger rows and the two stats rows must each
     # clear 6px of glyph height at 256. A line's cap height is
     # its ink-row extent: mixed-case lines (digit tops above an
     # x-height body) split into sub-runs, so ink rows group into
     # bands across gaps of <=2px and the band extent is measured.
-    def ink_bands(img, y0, y1, x0, x1, min_light=12):
+    def ink_bands(img, y0, y1, x0, x1, min_light=12, t=0.5):
         rows = [y for y in range(y0, y1)
-                if sum(1 for x in range(x0, x1) if lum(img.getpixel((x, y))) > 0.5) >= min_light]
+                if sum(1 for x in range(x0, x1) if lum(img.getpixel((x, y))) > t) >= min_light]
         bands = []
         for y in rows:
             if bands and y - bands[-1][1] <= 2:
@@ -559,45 +1096,58 @@ def main():
             else:
                 bands.append([y, y])
         return [b[1] - b[0] + 1 for b in bands]
-    ledger_ink = ink_bands(ft, 70, 118, 40, 216)
-    check("FT ledger ink >=8px per row at 256 (58/60px rows; FER band >=9)",
-          len(ledger_ink) == 3 and min(ledger_ink) >= 8 and ledger_ink[1] >= 9,
+    ledger_ink = ink_bands(ft, 75, 114, 40, 216, min_light=8, t=0.4)
+    check("FT ledger ink >=7px per scorer/GG row at 256 (headers SS-gated by kit colour)",
+          len(ledger_ink) == 3 and min(ledger_ink) >= 7,
           f"inkBands={ledger_ink}")
-    stats_ink = ink_bands(ft, 118, 138, 40, 216)
-    check("FT stats ink >=7px + MOTM >=6px at 256",
-          len(stats_ink) == 2 and stats_ink[0] >= 7 and min(stats_ink) >= 6,
+    stats_ink = ink_bands(ft, 114, 135, 40, 216, min_light=8)
+    check("FT stats ink >=7px + MOTM >=7px at 256",
+          len(stats_ink) == 2 and min(stats_ink) >= 7,
           f"inkBands={stats_ink}")
 
-    # Drawn separator dots on the FT card: ledger dot between
-    # the two scorer groups (x143-145 on the HAR row, 76px
-    # slot), stats dots at x94-95 and x155-157. Each must read
-    # as an isolated mid-height run with dark air on both
-    # sides; the ledger dot holds >=6px clear air per side
-    # (the fix6 ") • #" crowding artifact).
+    # Drawn separator dots on the FT card: the GG-line dot
+    # (105px slot between "GG — HAR #7 OTTO" and the route)
+    # and both stats dots. Each must read as an isolated
+    # mid-height run with dark air on both sides. Muse2
+    # hard gate: GG dot right air <8px fails (105px slot
+    # holds 9.0px geometric air per side).
     def ft_dot(rows, dot_cols, dark_cols):
         return dot_reads(ft, rows, dot_cols, dark_cols)
 
-    ledger_dot = ft_dot(range(75, 78), (143, 144), (138, 139, 140, 141, 146, 147, 148, 149, 150, 151))
-    ledger_span = dot_span(ft, 76, 142, 147)
-    ledger_air_l = dark_run(ft, 76, 142, -1)
-    ledger_air_r = dark_run(ft, 76, 146, 1)
-    stats_dot1 = ft_dot(range(121, 124), (94, 95), (92, 97, 98))
-    stats_span1 = dot_span(ft, 122, 93, 97)
-    stats_dot2 = ft_dot(range(121, 124), (155, 156, 157), (153, 154, 158, 159, 160))
-    stats_span2 = dot_span(ft, 122, 154, 159)
-    check("FT drawn dots read at 256 (ledger separator + both stats separators, spans>=3px, ledger air>=6px/side)",
-          ledger_dot >= 1 and stats_dot1 >= 1 and stats_dot2 >= 1
+    # GG dot located as an isolated run on the GG row
+    # (y~107); air = dark columns to the nearest glyph runs.
+    gg_dot = find_dot_run(ft, 107, 60, 200)
+    ledger_span = (gg_dot[1] - gg_dot[0] + 1) if gg_dot else 0
+    ledger_air_l = gg_dot[2] if gg_dot else 0
+    ledger_air_r = gg_dot[3] if gg_dot else 0
+    sd1 = find_dot_run2(ft, 119, 75, 120, min_gap=1)
+    sd2 = find_dot_run2(ft, 119, 130, 180, min_gap=1)
+    stats_span1 = (sd1[1] - sd1[0] + 1) if sd1 else 0
+    stats_span2 = (sd2[1] - sd2[0] + 1) if sd2 else 0
+    check("FT drawn dots read at 256 (GG separator + both stats separators, spans>=3px, GG air>=8px/side muse2 gate)",
+          gg_dot and sd1 and sd2
           and ledger_span >= 3 and stats_span1 >= 3 and stats_span2 >= 3
-          and ledger_air_l >= 6 and ledger_air_r >= 6,
-          f"ledgerDotRows={ledger_dot} ledgerSpan={ledger_span}px airL={ledger_air_l}px airR={ledger_air_r}px "
-          f"statsDot1Rows={stats_dot1} span1={stats_span1}px statsDot2Rows={stats_dot2} span2={stats_span2}px")
+          and ledger_air_l >= 8 and ledger_air_r >= 8,
+          f"ggDot={gg_dot} ggSpan={ledger_span}px airL={ledger_air_l}px airR={ledger_air_r}px "
+          f"statsDot1={sd1} span1={stats_span1}px statsDot2={sd2} span2={stats_span2}px")
 
-    # Cover apron (rows 143-159): harbour water only — no text
-    # bands. Route telemetry on the cover read as clutter at
-    # judge scale; route evidence lives on the goal/FT frames.
-    apron_ink = ink_bands(cover, 143, 160, 16, 240, min_light=10)
-    check("cover apron clean: no text bands below the pitch",
-          len(apron_ink) == 0, f"inkBands={apron_ink}")
+    # Cover apron below the pitch (rows 149-159): the near-side
+    # crowd dots (rows 153/155/158) are venue, not text. Every
+    # other apron row must stay free of text-like light runs;
+    # route telemetry on the cover read as clutter at judge
+    # scale, so route evidence lives on the goal/FT frames.
+    crowd_rows = {153, 155, 158}
+    apron_bad = [y for y in range(149, 160) if y not in crowd_rows
+                 and sum(1 for x in range(16, 240) if lum(cover.getpixel((x, y))) > 0.5) >= 10]
+    crowd_max_run = 0
+    for y in crowd_rows:
+        run = 0
+        for x in range(16, 240):
+            run = run + 1 if lum(cover.getpixel((x, y))) > 0.5 else 0
+            crowd_max_run = max(crowd_max_run, run)
+    check("cover apron clean: no text bands below the pitch (crowd dots only)",
+          len(apron_bad) == 0 and crowd_max_run <= 3,
+          f"badRows={apron_bad} crowdMaxRun={crowd_max_run}px")
 
     # POWER badge tint: hue separation from the PLACED gold badge
     # plus dark-text contrast, sampled from badge interiors.
@@ -615,6 +1165,120 @@ def main():
     check("FT POWER badge hue delta >= 18deg vs PLACED gold", hue_delta >= 18,
           f"delta={hue_delta:.1f}deg placed={placed_fill} power={power_fill}")
     check("FT POWER badge text contrast >= 4.5:1", text_ratio >= 4.5, f"{text_ratio:.2f}:1")
+
+    # -------------------------------------------------------
+    # [SS] Stroke-survival sweep (ported from r3-qa 75274c1,
+    # regions recalibrated to the integrated R3 geometry):
+    # every judged text element must hold >=6.5px of measured
+    # cap-ink rows at 256 (AA-inclusive ink-row extent), every
+    # separator dot a >=3px run, the chevron tip-arm >=4px,
+    # and the GG dot >=8px clear air per side (muse2 gate).
+    # -------------------------------------------------------
+    T_TEXT = 0.45
+    T_GOLD = 0.32
+
+    def ss_rows(img, x0, x1, y0, y1, t, minpx=3):
+        return [y for y in range(y0, y1)
+                if sum(1 for x in range(x0, x1) if lum(img.getpixel((x, y))) > t) >= minpx]
+
+    def ss_dark_rows(img, x0, x1, y0, y1, minpx=6):
+        return [y for y in range(y0, y1)
+                if sum(1 for x in range(x0, x1) if lum(img.getpixel((x, y))) < 0.15) >= minpx]
+
+    def ss_ink(img, x0, x1, y0, y1, t, minpx=3):
+        rows = ss_rows(img, x0, x1, y0, y1, t, minpx)
+        return (max(rows) - min(rows) + 1) if rows else 0
+
+    def ss_ink_core(img, x0, x1, y0, y1, t, minpx=3):
+        # Stamina pills: glyph-core rows so PNG-fresh and
+        # JPG-committed measurements agree (AA fringe rows
+        # differ by path; the core does not). Gate unchanged.
+        counts = {y: sum(1 for x in range(x0, x1)
+                         if lum(img.getpixel((x, y))) > t)
+                  for y in range(y0, y1)}
+        rows = core_extent(counts, minpx, contiguous=True)
+        return (max(rows) - min(rows) + 1) if rows else 0
+
+    def ss_ink_cols(img, cols, y0, y1, t, minpx=10):
+        rows = []
+        for y in range(y0, y1):
+            n = sum(1 for (x0, x1) in cols for x in range(x0, x1)
+                    if lum(img.getpixel((x, y))) > t)
+            if n >= minpx:
+                rows.append(y)
+        return (max(rows) - min(rows) + 1) if rows else 0
+
+    def ss_dark(img, x0, x1, y0, y1, minpx=6):
+        rows = ss_dark_rows(img, x0, x1, y0, y1, minpx)
+        return (max(rows) - min(rows) + 1) if rows else 0
+
+    def dot_run_span(img, y, x0, x1, t=0.1):
+        cols = [x for x in range(x0, x1) if lum(img.getpixel((x, y))) > t]
+        return (max(cols) - min(cols) + 1) if cols else 0
+
+    def ss_ink_color(img, x0, x1, y0, y1, color, tol=90, minpx=3):
+        # Team-coloured headers: blended teal-on-dark sits
+        # below the lum thresholds, so ink rows count pixels
+        # near the kit colour instead.
+        rows = [y for y in range(y0, y1)
+                if sum(1 for x in range(x0, x1) if near(img.getpixel((x, y)), color, tol)) >= minpx]
+        return (max(rows) - min(rows) + 1) if rows else 0
+
+    ss_items = [
+        ("weather kind", ss_ink(cover, 199, 251, 2, 14, T_TEXT)),
+        ("weather token", ss_ink(cover, 199, 251, 12, 24, T_GOLD)),
+        ("set-piece pill", ss_ink(cover, 9, 63, 2, 15, T_TEXT)),
+        ("score", ss_ink(cover, 77, 143, 2, 13, T_TEXT)),
+        ("clock", ss_ink(cover, 144, 180, 2, 13, T_GOLD)),
+        ("title L1", ss_ink(cover, 70, 190, 11, 21, T_GOLD)),
+        ("title L2", ss_ink(cover, 25, 226, 19, 29, T_TEXT)),
+        ("STAMINA label", ss_ink(shape, 106, 152, 17, 27, T_GOLD)),
+        ("stamina HAR pill", ss_ink_core(shape, 74, 105, 23, 33, T_TEXT)),
+        ("stamina FER pill", ss_ink_core(shape, 151, 182, 23, 33, T_TEXT)),
+        ("charge POWER label", ss_ink(shape, 44, 91, 44, 52, T_GOLD)),
+        ("charge %", ss_ink(shape, 44, 91, 52, 63, T_TEXT)),
+        ("PASS chip", ss_ink(shape, 47, 90, 145, 156, T_GOLD)),
+        ("formation badge", ss_dark(shape, 100, 150, 145, 156)),
+        ("GOAL! pop", ss_ink(goal, 100, 156, 40, 53, T_GOLD)),
+        ("goal subtitle", ss_ink_cols(goal, [(64, max(65, arm_lo - 3)), (chev_tip + 2, 192)], 57, 71, T_TEXT)),
+        ("goal PLACED badge", ss_dark(goal, 70, 186, 127, 141)),
+        ("FULL TIME", ss_ink(ft, 108, 148, 13, 23, T_TEXT)),
+        ("GOLDEN GOAL", ss_ink(ft, 100, 156, 24, 33, T_GOLD)),
+        ("HARBOUR WINS", ss_ink(ft, 76, 180, 34, 43, T_GOLD)),
+        ("FT PLACED badge", ss_dark(ft, 34, 122, 48, 62)),
+        ("FT POWER badge", ss_dark(ft, 134, 222, 48, 62)),
+        ("ledger HAR header", ss_ink_color(ft, 66, 92, 67, 77, AMBER)),
+        ("ledger FER header", ss_ink_color(ft, 164, 190, 67, 77, TEAL)),
+        ("scorer HAR row1", ss_ink(ft, 30, 128, 78, 88, T_TEXT)),
+        ("scorer FER row1", ss_ink(ft, 128, 226, 78, 88, T_TEXT)),
+        ("scorer HAR row2", ss_ink(ft, 30, 128, 88, 98, T_TEXT)),
+        ("scorer FER row2", ss_ink(ft, 128, 226, 88, 98, T_TEXT)),
+        ("GG line", ss_ink(ft, 40, 216, 102, 112, T_TEXT)),
+        ("FT stats", ss_ink(ft, 40, 216, 115, 125, T_TEXT)),
+        ("MOTM", ss_ink(ft, 60, 196, 125, 135, T_TEXT)),
+        ("REMATCH", ss_ink(ft, 92, 164, 134, 144, T_GOLD)),
+    ]
+    for label, ink_h in ss_items:
+        check(f"[SS] {label} ink >=6.5px at 256", ink_h >= 6.5, f"inkH={ink_h}px")
+
+    ss_dots = [
+        ("title L1 dot", (l1d[1] - l1d[0] + 1) if l1d else 0),
+        ("title L2 dot1", (l2d[1] - l2d[0] + 1) if l2d else 0),
+        ("title L2 dot2", (l2d2[1] - l2d2[0] + 1) if l2d2 else 0),
+        ("goal subtitle dot", goal_span),
+        ("GG dot", ledger_span),
+        ("stats dot1", stats_span1),
+        ("stats dot2", stats_span2),
+    ]
+    for label, span in ss_dots:
+        check(f"[SS] {label} span >=3px at 256", span >= 3, f"span={span}px")
+
+    check("[SS] chevron tip-arm >=4px at 256",
+          chev_tip - max(chev_arm_top, chev_arm_bot) >= 4,
+          f"tipArm={chev_tip - max(chev_arm_top, chev_arm_bot)}px")
+    check("[SS] GG dot clear air >=8px per side (muse2 gate)",
+          ledger_air_l >= 8 and ledger_air_r >= 8,
+          f"airL={ledger_air_l}px airR={ledger_air_r}px")
 
     print(f"pixel checks failures={len(fails)}")
     sys.exit(1 if fails else 0)
