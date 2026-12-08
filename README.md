@@ -1,4 +1,4 @@
-# HARBOUR DERBY · 5v5 · 2×60s Halves · 3 Formations · Golden Goal
+# HARBOUR DERBY · 5v5 · AI POWER · Set Pieces · Golden Goal
 
 ![make.fun](https://make.fun/badge/best-soccer-game-20261207-1600.svg)
 ![rank](https://make.fun/badge/best-soccer-game-20261207-1600/nurannisa41-prog/harbour-derby-20261207/rank.svg)
@@ -6,7 +6,7 @@
 
 Built for [make.fun](https://make.fun/c/best-soccer-game-20261207-1600).
 
-A 2-minute floodlit 5-a-side derby on a harbour pitch: shape moves with passing and pressing, manage stamina, and settle a tied match with a golden goal while the harbour crowd roars.
+A 2-minute floodlit 5-a-side derby on a harbour pitch: shape moves with passing and pressing, manage stamina, and settle a tied match with a golden goal while the harbour crowd roars. The Tide takes the same POWER route you do — from long range its carrier plants, charges under the AI POWER gauge, and strikes high, unless your press forces the abort or wins the ball from the planted carrier.
 
 ## How to play
 
@@ -30,9 +30,14 @@ match, and the scoreboard names it on every frame.
 
 Depth comes from shaping moves: completed passes build a PASS chain, pressing
 wins the ball back but drains stamina, and shots can be placed low or powered
-high. Each goal is tagged PLACED FINISH or POWER SHOT, set-piece deliveries
-stay live until received, and the full-time card closes the match with a
-scorer ledger, route counts, shots/saves/corners, and a man of the match.
+high. The POWER route is shared: a Tide carrier with an open lane charges a
+long-range POWER strike on the move, paying stamina for the windup and
+risking the abort or the tackle while he charges — so the same picture can
+end in a rising goal, a keeper's single-read save, or a goal kick. Each goal
+is tagged PLACED FINISH or POWER SHOT, set-piece deliveries (corners,
+throw-ins, goal kicks) stay live until received, and the full-time card
+closes the match with a scorer ledger, route counts, shots/saves/corners,
+and a man of the match.
 
 ## Verification
 
