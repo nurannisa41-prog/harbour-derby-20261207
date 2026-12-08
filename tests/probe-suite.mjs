@@ -1220,9 +1220,14 @@ function probe9() {
       track.length === 1 && filled.length === 3 && ratio >= 0.55 && ratio <= 0.85 && fontPx(gaugePct) >= 42,
       "track=" + track.length + " filledSegs=" + filled.length + " ratio=" + ratio.toFixed(2) + " pct=" + (gaugePct ? gaugePct.text : "missing"));
     const ball = frames.goal.state.ball;
-    const ballArc = frames.goal.ctx.calls.find((c) => c.m === "arc" && Math.abs(c.x - ball.x) < 1 && Math.abs(c.y - ball.y) < 1 && c.r > 30);
+    // Render position, not sim position: ballRenderPos may
+    // nudge the drawn ball along flight (set-piece delivery);
+    // the gate reads the drawn arc and reports the nudge.
+    const gbp = ballRenderPos(frames.goal.state);
+    const ballArc = frames.goal.ctx.calls.find((c) => c.m === "arc" && Math.abs(c.x - gbp.x) < 1 && Math.abs(c.y - gbp.y) < 1 && c.r > 30);
     check("P9", "goal-frame ball 1.6-1.8x with detached shadow reads in net", !!ballArc && ballArc.r >= 36,
-      "ballR=" + (ballArc ? ballArc.r.toFixed(1) : "none") + " height=" + ball.height.toFixed(2));
+      "ballR=" + (ballArc ? ballArc.r.toFixed(1) : "none") + " height=" + ball.height.toFixed(2)
+        + " nudge=" + Math.hypot(gbp.x - ball.x, gbp.y - ball.y).toFixed(1) + "px");
   }
   {
     const clocks = ["cover", "shape", "goal"].map((n) => frames[n].state.timeLeft);

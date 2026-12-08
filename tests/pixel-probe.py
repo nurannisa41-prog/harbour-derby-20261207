@@ -262,11 +262,50 @@ def main():
     # Stamina pills read at 256: per-team percentage chips flanking
     # the split bar. Gate: numeral ink >=7px tall and ink-vs-chip
     # contrast >=7:1 on both pills, both live frames.
+    def core_extent(counts, floor, contiguous=False):
+        # Glyph-core extent: indices whose ink count reaches
+        # max(floor, 50% of the peak count). Canvas-scaled PNG
+        # and JPG+LANCZOS fringes differ by 1px AA halos; the
+        # core reads identically on both paths (stamina pills:
+        # inkH=8, clearance=5px on PNG-fresh and JPG-committed
+        # alike). Rows pass contiguous=True: the glyph mass is
+        # one contiguous run, and isolated bright features
+        # outside it (a pitch line one row below the pill on
+        # canvas-scaled PNGs) are not ink. Columns stay
+        # unanchored — digit columns are naturally gappy.
+        # Gates unchanged.
+        if not counts or max(counts.values()) == 0:
+            return []
+        if contiguous:
+            idx = sorted(counts)
+            runs, run = [], [idx[0]] if counts[idx[0]] >= floor else []
+            for i in idx[1:]:
+                if counts[i] >= floor and run and i == run[-1] + 1:
+                    run.append(i)
+                elif counts[i] >= floor:
+                    if run:
+                        runs.append(run)
+                    run = [i]
+                elif run:
+                    runs.append(run)
+                    run = []
+            if run:
+                runs.append(run)
+            if not runs:
+                return []
+            pool = max(runs, key=lambda r: (len(r), sum(counts[i] for i in r)))
+        else:
+            pool = sorted(counts)
+        cut = max(floor, -(-max(counts[i] for i in pool) // 2))
+        return [i for i in pool if counts[i] >= cut]
+
     def pill_measure(img, x0, x1, y0=23, y1=33):
         ink = [img.getpixel((x, y)) for y in range(y0, y1) for x in range(x0, x1)
                if lum(img.getpixel((x, y))) > 0.5]
-        rows = [y for y in range(y0, y1)
-                if sum(1 for x in range(x0, x1) if lum(img.getpixel((x, y))) > 0.5) >= 2]
+        row_counts = {y: sum(1 for x in range(x0, x1)
+                             if lum(img.getpixel((x, y))) > 0.5)
+                      for y in range(y0, y1)}
+        rows = core_extent(row_counts, 2, contiguous=True)
         ink_h = (max(rows) - min(rows) + 1) if rows else 0
         # Median luminances: means are polluted by anti-aliased edge
         # pixels and the team-tinted pill borders inside the box.
@@ -292,19 +331,35 @@ def main():
             # walked from the ink outward until pitch-green or
             # team-fill pixels: border-column counting breaks
             # on the amber bar fill and the STAMINA bolt.
-            border_target = AMBER if side == "HAR" else TEAL
-            ink_cols = [x for x in range(x0, x1)
-                        if sum(1 for y in range(23, 33) if lum(img.getpixel((x, y))) > 0.5) >= 2]
-            def chip_like(px):
+            col_counts = {x: sum(1 for y in range(23, 33)
+                                 if lum(img.getpixel((x, y))) > 0.5)
+                          for x in range(x0, x1)}
+            ink_cols = core_extent(col_counts, 2)
+            # Chip interior walk: ink, chip fill, and neutral
+            # AA gray are interior; the team-coloured border
+            # (hue family, not a tolerance box — the box
+            # flipped on the PNG/JPG border pixel) and pitch
+            # green stop the walk. Reads identically on
+            # PNG-fresh and JPG-committed frames.
+            def border_family(px):
+                r, g, b = px
+                if side == "HAR":
+                    return r > g > b and r > 90 and (r - b) > 40
+                return g > r + 40 and b > r + 20 and g > 80
+            def interior(px):
                 green = px[1] > px[0] + 15 and px[1] > px[2] + 10 and px[0] < 90
-                return lum(px) < 0.35 and not green and not near(px, border_target, 70)
+                if border_family(px) or green:
+                    return False
+                if lum(px) > 0.5 or lum(px) < 0.35:
+                    return True
+                return (max(px) - min(px)) < 25
             if ink_cols:
                 mid_y = 28
                 chip_l = min(ink_cols)
-                while chip_l > 0 and chip_like(img.getpixel((chip_l - 1, mid_y))):
+                while chip_l > 0 and interior(img.getpixel((chip_l - 1, mid_y))):
                     chip_l -= 1
                 chip_r = max(ink_cols)
-                while chip_r < 255 and chip_like(img.getpixel((chip_r + 1, mid_y))):
+                while chip_r < 255 and interior(img.getpixel((chip_r + 1, mid_y))):
                     chip_r += 1
                 clearance = min(min(ink_cols) - chip_l, chip_r - max(ink_cols))
             else:
@@ -1093,6 +1148,16 @@ def main():
         rows = ss_rows(img, x0, x1, y0, y1, t, minpx)
         return (max(rows) - min(rows) + 1) if rows else 0
 
+    def ss_ink_core(img, x0, x1, y0, y1, t, minpx=3):
+        # Stamina pills: glyph-core rows so PNG-fresh and
+        # JPG-committed measurements agree (AA fringe rows
+        # differ by path; the core does not). Gate unchanged.
+        counts = {y: sum(1 for x in range(x0, x1)
+                         if lum(img.getpixel((x, y))) > t)
+                  for y in range(y0, y1)}
+        rows = core_extent(counts, minpx, contiguous=True)
+        return (max(rows) - min(rows) + 1) if rows else 0
+
     def ss_ink_cols(img, cols, y0, y1, t, minpx=10):
         rows = []
         for y in range(y0, y1):
@@ -1127,8 +1192,8 @@ def main():
         ("title L1", ss_ink(cover, 70, 190, 11, 21, T_GOLD)),
         ("title L2", ss_ink(cover, 25, 226, 19, 29, T_TEXT)),
         ("STAMINA label", ss_ink(shape, 106, 152, 17, 27, T_GOLD)),
-        ("stamina HAR pill", ss_ink(shape, 74, 105, 23, 33, T_TEXT)),
-        ("stamina FER pill", ss_ink(shape, 151, 182, 23, 33, T_TEXT)),
+        ("stamina HAR pill", ss_ink_core(shape, 74, 105, 23, 33, T_TEXT)),
+        ("stamina FER pill", ss_ink_core(shape, 151, 182, 23, 33, T_TEXT)),
         ("charge POWER label", ss_ink(shape, 44, 91, 44, 52, T_GOLD)),
         ("charge %", ss_ink(shape, 44, 91, 52, 63, T_TEXT)),
         ("PASS chip", ss_ink(shape, 47, 90, 145, 156, T_GOLD)),

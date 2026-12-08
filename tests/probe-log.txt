@@ -113,7 +113,7 @@ PASS [P9] PASS badge rises across frames (suppressed x0 at kickoff, chain in pla
 PASS [P9] all HUD fonts >= 22px at 1280 across judged frames — min=46px (cover:HAR 0–0 FER)
 PASS [P9] goal frame: tactic HUD hidden behind GOAL bundle
 PASS [P9] charge gauge: curved arc >=10px, dark track + gold-orange sweep ratio 0.55-0.85, % >=42px (ink >=6px@256) — track=1 filledSegs=3 ratio=0.59 pct=59%
-PASS [P9] goal-frame ball 1.6-1.8x with detached shadow reads in net — ballR=50.9 height=0.77
+PASS [P9] goal-frame ball 1.6-1.8x with detached shadow reads in net — ballR=50.9 height=0.77 nudge=0.0px
 PASS [P9] clock monotonic across judged frames (cover -> shape -> goal) — 46 -> 24 -> 22
 PASS [P9] cover apron free of route telemetry text — coverTexts=20
 PASS [P9] weather reads on judged frames (46px two-line token chip + rain streaks + wet-pitch puddles) — chipAll=true wxFont=54 wxInk@256=7.7 streakStrokes=1 puddles=107
