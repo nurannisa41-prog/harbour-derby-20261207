@@ -274,11 +274,48 @@ def main():
             ratio = 0.0
         return ink_h, len(ink), ratio
     for label, img in (("F2", shape), ("F3", goal)):
-        for side, (x0, x1) in (("HAR", (76, 98)), ("FER", (152, 181))):
+        for side, (x0, x1) in (("HAR", (74, 105)), ("FER", (151, 182))):
             ink_h, ink_px, ratio = pill_measure(img, x0, x1)
             check(f"stamina {side} pill ink >=7px + contrast >=7:1 at 256 ({label})",
                   ink_h >= 7 and ink_px >= 10 and ratio >= 7.0,
                   f"inkH={ink_h}px inkPx={ink_px} contrast={ratio:.2f}:1")
+            # Padding clearance: ink bbox vs the team-tinted pill
+            # border columns (the leading "1" crowded the border
+            # at the old +26 padding).
+            border_target = AMBER if side == "HAR" else TEAL
+            ink_cols = [x for x in range(x0, x1)
+                        if sum(1 for y in range(23, 33) if lum(img.getpixel((x, y))) > 0.5) >= 2]
+            border_cols = [x for x in range(max(0, x0 - 3), min(256, x1 + 3))
+                           if sum(1 for y in range(23, 33) if near(img.getpixel((x, y)), border_target, 70)) >= 2]
+            if ink_cols and border_cols:
+                clearance = min(min(ink_cols) - min(border_cols), max(border_cols) - max(ink_cols))
+            else:
+                clearance = 0
+            check(f"stamina {side} pill padding clearance >=4px at 256 ({label})",
+                  clearance >= 4,
+                  f"clearance={clearance}px inkCols={min(ink_cols) if ink_cols else '-'}..{max(ink_cols) if ink_cols else '-'}")
+
+    # Charge chip carries its POWER label (gold glyphs above the
+    # % numerals) so the readout cannot be mistaken for a second
+    # stamina meter. Chip at 256-coords x59-89, y117-136.
+    power_px = sum(1 for y in range(117, 127) for x in range(59, 90)
+                   if near(shape.getpixel((x, y)), GOLD, 70))
+    pct_px = sum(1 for y in range(127, 137) for x in range(59, 90)
+                 if lum(shape.getpixel((x, y))) > 0.5)
+    check("charge chip POWER label + % numerals read at 256",
+          power_px >= 8 and pct_px >= 10,
+          f"powerPx={power_px} pctPx={pct_px}")
+
+    # CORNER pill: label-only type at 40px holds >=6px cap ink
+    # at 256 (the old "— HAR" suffix dropped out at glance).
+    corner_rows = [y for y in range(13, 26)
+                   if sum(1 for x in range(12, 56) if lum(cover.getpixel((x, y))) > 0.5) >= 3]
+    corner_ink_h = (max(corner_rows) - min(corner_rows) + 1) if corner_rows else 0
+    corner_px = sum(1 for y in range(13, 26) for x in range(12, 56)
+                    if lum(cover.getpixel((x, y))) > 0.5)
+    check("CORNER pill ink >=6px cap at 256",
+          corner_ink_h >= 6 and corner_px >= 15,
+          f"inkH={corner_ink_h}px inkPx={corner_px}")
 
     # Teal vs both pitch stripes (sample stripe bands inside the pitch).
     teal_px = [cover.getpixel((x, y)) for y in range(h) for x in range(w) if near(cover.getpixel((x, y)), TEAL, 50)]

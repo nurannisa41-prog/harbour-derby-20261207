@@ -717,13 +717,16 @@ function probe7() {
     const travelled = Math.hypot(b.x - b.passOx, b.y - b.passOy);
     const cornerArc = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 20);
     const deliveryArc = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
+    const cornerCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "CORNER");
     check("P7", "cover: corner delivery in flight (ball airborne off the arc, box loaded) + title + weather chrome, zero banner overlap",
       f.state.phase === "play" && b.owner === null && b.passFrom !== null && b.passTarget === 4
         && fromCorner && b.height >= 0.4 && travelled >= 84
         && cornerArc.length >= 1 && deliveryArc.length >= 1
         && f.state.weather.kind === "RAIN"
         && t.includes("HARBOUR DERBY") && t.includes("FIRST TO 3 · GOLDEN GOAL")
-        && t.includes("RAIN · WET PITCH") && t.includes("CORNER — HAR")
+        && t.includes("RAIN · WET PITCH") && t.includes("CORNER")
+        && !t.some((x) => x.includes("CORNER —"))
+        && !!cornerCall && parseInt(cornerCall.font.match(/(\d+)px/)[1], 10) >= 42
         && t.includes("HAR 0 — 0 FER") && t.includes("1ST 51") && bannerOverlap === 0
         && !t.some((x) => /WASD|MOUSE AIM|K SHOOT/.test(x)),
       t.filter((x) => /HARBOUR|FIRST|HAR |1ST|RAIN|CORNER/.test(x)).join(" | ")
@@ -747,14 +750,16 @@ function probe7() {
     const riseDots = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 4.5);
     const arrow = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
     const stamCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "38%");
+    const ferText = Math.round(f.state.stamina[1]) + "%";
     const badgeCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "PRESS");
     check("P7", "shape: 1-1 / 2ND 24 / PASS x4 / pressing / labelled dual stamina pills + PRESS badge",
       t.includes("HAR 1 — 1 FER") && t.includes("2ND 24") && t.includes("PASS ×4")
         && f.state.pressing && f.state.formation === "PRESS" && t.includes("38%")
-        && t.includes("STAMINA") && t.includes("100%")
+        && t.includes("STAMINA") && t.includes(ferText)
+        && f.state.stamina[1] >= 70 && f.state.stamina[1] <= 85
         && !!stamCall && parseInt(stamCall.font.match(/(\d+)px/)[1], 10) >= 52
         && !!badgeCall && parseInt(badgeCall.font.match(/(\d+)px/)[1], 10) >= 22,
-      t.filter((x) => /HAR|2ND|PASS|%|PRESS/.test(x)).join(" | "));
+      t.filter((x) => /HAR|2ND|PASS|%|PRESS/.test(x)).join(" | ") + " ferStam=" + f.state.stamina[1].toFixed(1));
     check("P7", "shape: aim arrow + rise-arc dots >=3px + ball trail drawn",
       arrow.length >= 1 && riseDots.length >= 6 && f.state.ball.trail.length >= 6,
       "dots=" + riseDots.length + " trail=" + f.state.ball.trail.length);
@@ -805,7 +810,12 @@ function probe7() {
   {
     const f = frames.fulltime;
     const t = texts(f);
-    const ledger = t.filter((x) => /^(HAR|FER|GG) /.test(x));
+    // Ledger rows draw as fixed-slot segments; reconstruct each
+    // row from its fillText calls at the row's y, ordered by x.
+    const ledger = [342, 416, 490].map((y) => f.ctx.calls
+      .filter((c) => c.m === "fillText" && c.y === y)
+      .sort((a, b2) => a.x - b2.x)
+      .map((c) => c.text).join("")).filter((line) => line.length > 0);
     const badge = (txt) => f.ctx.calls.find((c) => c.m === "fillText" && c.text === txt);
     const rematch = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "R — REMATCH");
     const rematchInk256 = rematch ? parseInt(rematch.font.match(/(\d+)px/)[1], 10) * 0.716 / 5 : 0;
@@ -822,17 +832,17 @@ function probe7() {
         && ledger[2] === "GG — HAR #9 POWER SHOT");
     const stats = computeStats(f.state);
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
-      + " · SAVES " + stats.saves[0] + "–" + stats.saves[1]
-      + " · CORNERS " + stats.corners[0] + "–" + stats.corners[1];
+      + "·SAVES " + stats.saves[0] + "–" + stats.saves[1]
+      + "·CORNERS " + stats.corners[0] + "–" + stats.corners[1];
     const motmLine = t.find((x) => x.startsWith("MOTM "));
     const statsCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === statsLine);
     const statsCap256 = statsCall ? parseInt(statsCall.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
     check("P7", "fulltime: one-line stats from sim state (no POSS) + MOTM is top scorer (HAR #9, 2 goals)",
       t.includes(statsLine) && motmLine === "MOTM HAR #9 — 2 GOALS"
-        && !t.some((x) => x.includes("POSS")) && statsCap256 >= 6,
+        && !t.some((x) => x.includes("POSS")) && statsCap256 >= 7,
       statsLine + " | " + (motmLine || "no MOTM") + " statsCap256=" + statsCap256.toFixed(1));
-    const ledgerInk = ledger.map((line) => {
-      const c = f.ctx.calls.find((x) => x.m === "fillText" && x.text === line);
+    const ledgerInk = [342, 416, 490].map((y) => {
+      const c = f.ctx.calls.find((x) => x.m === "fillText" && x.y === y);
       return c ? parseInt(c.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
     });
     check("P7", "fulltime: ledger rows >=6px cap ink @256 (parenthesised stamps)",
@@ -1005,8 +1015,11 @@ function probe9() {
     check("P9", "FT route badges ink >= 10px at 256 (two route types displayed)",
       ink256(fontPx(ftBadge)) >= 10 && ink256(fontPx(ftBadge2)) >= 10,
       "placedFont=" + fontPx(ftBadge) + "px powerFont=" + fontPx(ftBadge2) + "px ink@256=" + ink256(fontPx(ftBadge)).toFixed(1) + "px");
-    const ledger = texts(frames.fulltime).filter((x) => /^(HAR|FER|GG) /.test(x));
-    const ledgerCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && ledger.includes(c.text));
+    const ledger = [342, 416, 490].map((y) => frames.fulltime.ctx.calls
+      .filter((c) => c.m === "fillText" && c.y === y)
+      .sort((a, b2) => a.x - b2.x)
+      .map((c) => c.text).join("")).filter((line) => line.length > 0);
+    const ledgerCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.y === 342);
     check("P9", "FT ledger cut to 3 grouped lines (ink reported)", ledger.length === 3,
       "lines=" + ledger.length + " font=" + fontPx(ledgerCall) + "px ink@256=" + ink256(fontPx(ledgerCall)).toFixed(1) + "px");
   }
@@ -1015,17 +1028,29 @@ function probe9() {
     const stamCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "38%");
     const passCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "PASS ×4");
     const formCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "PRESS");
-    const ferStamCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "100%");
+    const ferStamCall = frames.shape.ctx.calls.find((c) => c.m === "fillText"
+      && c.text === Math.round(frames.shape.state.stamina[1]) + "%");
     const stamLabelCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "STAMINA");
     const chargeCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "64%");
-    check("P9", "stamina HUD labelled: STAMINA >=35px (cap >=5px@256), both % pills >=52px (ink >=7px@256), charge >=52px, PASS >=24px, badge >=22px",
+    const powerLabelCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "POWER");
+    check("P9", "stamina HUD labelled: STAMINA >=35px (cap >=5px@256), both % pills >=52px (ink >=7px@256), charge >=52px + POWER label >=34px, PASS >=24px, badge >=22px",
       t.includes("STAMINA") && fontPx(stamLabelCall) >= 35 && ink256(fontPx(stamLabelCall)) >= 5
         && fontPx(stamCall) >= 52 && ink256(fontPx(stamCall)) >= 7
         && fontPx(ferStamCall) >= 52 && ink256(fontPx(ferStamCall)) >= 7
         && fontPx(chargeCall) >= 52 && ink256(fontPx(chargeCall)) >= 7
+        && fontPx(powerLabelCall) >= 36 && ink256(fontPx(powerLabelCall)) >= 5
         && fontPx(passCall) >= 24 && fontPx(formCall) >= 22,
       "label=" + fontPx(stamLabelCall) + " har=" + fontPx(stamCall) + " fer=" + fontPx(ferStamCall)
-        + " charge=" + fontPx(chargeCall) + " pass=" + fontPx(passCall) + " badge=" + fontPx(formCall));
+        + " charge=" + fontPx(chargeCall) + " power=" + fontPx(powerLabelCall)
+        + " pass=" + fontPx(passCall) + " badge=" + fontPx(formCall));
+    check("P9", "FER stamina drains live: 70-85 at shape, lower at goal (no frozen 100%)",
+      frames.shape.state.stamina[1] >= 70 && frames.shape.state.stamina[1] <= 85
+        && frames.goal.state.stamina[1] >= 70 && frames.goal.state.stamina[1] <= 85
+        && frames.goal.state.stamina[1] < frames.shape.state.stamina[1]
+        && frames.fulltime.state.stamina[1] > 40,
+      "shape=" + frames.shape.state.stamina[1].toFixed(1)
+        + " goal=" + frames.goal.state.stamina[1].toFixed(1)
+        + " ft=" + frames.fulltime.state.stamina[1].toFixed(1));
     const coverPass = texts(frames.cover).some((x) => x.includes("PASS ×"));
     check("P9", "PASS badge rises across frames (suppressed x0 at kickoff, x4 in play)", !coverPass && t.includes("PASS ×4"));
     // Every HUD text draw across the four judged frames clears 22px
@@ -1092,7 +1117,7 @@ function probe9() {
       ink256(fontPx(statsCall)) >= 5.5 && ink256(fontPx(motmCall)) >= 5.5,
       "statsFont=" + fontPx(statsCall) + " motmFont=" + fontPx(motmCall));
     const rematch = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text === "R — REMATCH");
-    check("P9", "REMATCH ink >= 6px at 256", ink256(fontPx(rematch)) >= 6,
+    check("P9", "REMATCH ink >= 6.5px at 256", ink256(fontPx(rematch)) >= 6.5,
       "font=" + fontPx(rematch) + "px ink@256=" + ink256(fontPx(rematch)).toFixed(1) + "px");
   }
 }
