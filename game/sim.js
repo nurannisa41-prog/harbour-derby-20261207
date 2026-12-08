@@ -887,6 +887,12 @@ export function step(state, input, dt) {
 
   const tideTargets = teamTargets(state, 1, "BALANCED", true);
   const harbourTargets = teamTargets(state, 0, state.formation, state.pressing || state.formation === "PRESS");
+  // Team stamina is an aggregate exertion meter. Pressing a
+  // carrier costs stamina per presser; a team recovers only
+  // while it is not pressing (HAR also needs no sprint input).
+  // FER's recovery used to be unconditional, which pinned its
+  // meter at 100% for whole matches beside HAR's honest drain.
+  const pressedTick = [false, false];
   for (const p of state.players) {
     if (!state.autoHarbour && p.id === state.activeId) {
       clampPlayer(state, p);
@@ -927,7 +933,12 @@ export function step(state, input, dt) {
       p.vx = (p.x - beforeX) / dt;
       p.vy = (p.y - beforeY) / dt;
       if (t.press && (p.team === 1 || state.pressing)) {
-        state.stamina[p.team] -= 1.2 * dt;
+        // Per-presser press load. FER's aggregate rate is lower:
+        // its meter averages two pressers' chasing across the
+        // team, while HAR's meter also carries the controlled
+        // player's full sprint drain above.
+        state.stamina[p.team] -= (p.team === 1 ? 0.26 : 1.2) * dt;
+        pressedTick[p.team] = true;
         if (ball.owner !== null && state.players[ball.owner].team !== p.team) {
           if (dist(p.x, p.y, ball.x, ball.y) < 46 && state.streams.ai.next() < 0.006) {
             tryTackle(state, p);
@@ -940,7 +951,9 @@ export function step(state, input, dt) {
 
   if (state.pressing) state.stamina[0] -= 0.8 * dt;
   for (let team = 0; team < 2; team++) {
-    const recovering = team === 0 ? !state.pressing && !input.sprint : true;
+    const recovering = team === 0
+      ? !state.pressing && !input.sprint
+      : !pressedTick[team];
     if (recovering) state.stamina[team] += 3.0 * dt;
     state.stamina[team] = Math.max(0, Math.min(100, state.stamina[team]));
   }

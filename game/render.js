@@ -385,25 +385,26 @@ function drawSetpiece(ctx, state) {
     ctx.arc(arcSpot.x, arcSpot.y, 20, 0, 6.29);
     ctx.stroke();
   }
-  // Tracked letterforms so the R counters stay open at 256
-  // (untracked, "CORNER" tightened into a blur at glance); the
-  // pill widens to its measured tracked text.
-  ctx.font = "900 30px Arial, sans-serif";
-  try { ctx.letterSpacing = "4px"; } catch { /* older canvas */ }
-  const pillText = label + " — " + (team === 0 ? "HAR" : "FER");
-  const pillW = Math.ceil(ctx.measureText(pillText).width) + 76;
+  // Restart label only, team carried by the colour chip: the
+  // "— HAR" suffix dropped out at 256 and dragged the whole
+  // pill's type down with it. 42px tracked type holds ~6.7px
+  // cap at 256 with the R counters open; the pill widens to
+  // its measured tracked text.
+  ctx.font = "900 42px Arial, sans-serif";
+  try { ctx.letterSpacing = "3px"; } catch { /* older canvas */ }
+  const pillW = Math.ceil(ctx.measureText(label).width) + 68;
   ctx.fillStyle = "#0B1E26";
-  roundRect(ctx, 16, 58, pillW, 46, 10);
+  roundRect(ctx, 16, 56, pillW, 56, 10);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,246,224,0.35)";
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = team === 0 ? COLORS.harbour : COLORS.tide;
-  ctx.fillRect(30, 73, 16, 16);
+  ctx.fillRect(30, 75, 18, 18);
   ctx.fillStyle = COLORS.text;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(pillText, 58, 82);
+  ctx.fillText(label, 60, 84);
   try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
 }
 
@@ -946,11 +947,22 @@ function drawChargeGauge(ctx, state, ui) {
   ctx.lineTo(carrier.x + Math.cos(tickAngle) * 63, carrier.y + Math.sin(tickAngle) * 63);
   ctx.stroke();
   ctx.fillStyle = COLORS.pill;
-  roundRect(ctx, carrier.x - 75, carrier.y + 58, 150, 56, 10);
+  roundRect(ctx, carrier.x - 75, carrier.y + 58, 150, 88, 10);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,246,224,0.6)";
   ctx.lineWidth = 4;
   ctx.stroke();
+  // The chip carries its own POWER label: a bare "64%" shares
+  // syntax with the stamina pills and reads as a second team
+  // meter at glance speed. 36px label type holds ~5.7px cap
+  // at 256; the chip grows downward so the arc and the
+  // carrier disc keep their clearance.
+  ctx.fillStyle = COLORS.accent;
+  ctx.font = "900 36px Arial, sans-serif";
+  try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("POWER", carrier.x, carrier.y + 78);
   ctx.fillStyle = COLORS.text;
   // Charge numerals at 52px with tracked spacing on a bordered
   // dark chip: ~8px ink at 256 keeps both digit counters open
@@ -959,9 +971,7 @@ function drawChargeGauge(ctx, state, ui) {
   // trailing digit against the goal-mouth shadow).
   ctx.font = "900 52px Arial, sans-serif";
   try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(Math.round(charge * 100) + "%", carrier.x, carrier.y + 87);
+  ctx.fillText(Math.round(charge * 100) + "%", carrier.x, carrier.y + 118);
   try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
 }
 
@@ -1036,8 +1046,10 @@ function drawHud(ctx, state, ui) {
   try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
   const harText = stamina + "%";
   const ferText = staminaFer + "%";
-  const harPillW = Math.max(118, Math.ceil(ctx.measureText(harText).width) + 26);
-  const ferPillW = Math.max(118, Math.ceil(ctx.measureText(ferText).width) + 26);
+  // Generous side padding: at +26 the leading "1" of a 100%
+  // readout crowded the pill's left border at 256.
+  const harPillW = Math.max(132, Math.ceil(ctx.measureText(harText).width) + 44);
+  const ferPillW = Math.max(132, Math.ceil(ctx.measureText(ferText).width) + 44);
   const harPillX = cx - 272;
   const ferPillX = cx + 272 - ferPillW;
   const barX = harPillX + harPillW + 10;
@@ -1319,36 +1331,79 @@ function drawCards(ctx, state) {
       ctx.font = "900 70px Arial, sans-serif";
       ctx.fillText(shortRoute[route] + " ×" + routeCounts[route], x + pillW / 2, 262);
     });
-    // Three-line ledger at 76px type: ~11px ink height at the
-    // judged 256 width, reconciling scorers to the scoreboard.
+    // Three-line ledger reconciling scorers to the scoreboard.
     // Stamps sit in parentheses as countdown marks — "#9 (1ST
-    // :49)" — matching the scoreboard's seconds-remaining clock
-    // (a minute prime read inverted: 2ND 45' before 2ND 21').
-    const lineFor = (team) => {
-      const tag = team === 0 ? "HAR" : "FER";
-      const parts = state.scorers
-        .filter((s) => s.team === team && !s.golden)
-        .map((s) => "#" + s.number + " (" + s.stamp.replace(" ", " : ") + ")");
-      return parts.length ? tag + "  " + parts.join("  ·  ") : tag + " —";
-    };
+    // : 49)" — matching the scoreboard's seconds-remaining
+    // clock (a minute prime read inverted: 2ND 45' before
+    // 2ND 21'). Stamps draw in fixed token slots (half label
+    // right-aligned, seconds in a two-digit slot) so the colon
+    // gaps stay even across rows: proportional "1ST"/"2ND"
+    // widths made the colon spacing wander at 256.
+    const stampParts = (team) => state.scorers
+      .filter((s) => s.team === team && !s.golden)
+      .map((s) => {
+        const split = s.stamp.split(" ");
+        return { number: s.number, half: split[0], secs: split[1] || "" };
+      });
     const gg = state.scorers.find((s) => s.golden);
-    const ledger = [
-      lineFor(0),
-      lineFor(1),
-      gg ? "GG — " + (gg.team === 0 ? "HAR" : "FER") + " #" + gg.number + " " + gg.route : "DECIDED IN REGULATION",
-    ];
     ctx.fillStyle = COLORS.text;
     try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
-    let ly = 342;
-    for (const line of ledger) {
+    const drawTeamLine = (team, y) => {
+      const tag = team === 0 ? "HAR" : "FER";
+      const parts = stampParts(team);
+      if (!parts.length) {
+        ctx.font = "900 76px Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(tag + " —", 640, y);
+        return;
+      }
+      let size = 76;
+      let segs = null;
+      let total = 0;
+      while (size >= 56) {
+        ctx.font = "900 " + size + "px Arial, sans-serif";
+        const halfSlot = Math.max(ctx.measureText("1ST").width, ctx.measureText("2ND").width);
+        const secSlot = ctx.measureText("88").width;
+        segs = [{ text: tag + "  ", w: ctx.measureText(tag + "  ").width }];
+        parts.forEach((part, i) => {
+          if (i > 0) segs.push({ text: "  ·  ", w: ctx.measureText("  ·  ").width });
+          segs.push({ text: "#" + part.number + " (", w: ctx.measureText("#" + part.number + " (").width });
+          segs.push({ text: part.half, w: halfSlot, align: "right" });
+          segs.push({ text: " : ", w: ctx.measureText(" : ").width });
+          segs.push({ text: part.secs, w: secSlot });
+          segs.push({ text: ")", w: ctx.measureText(")").width });
+        });
+        total = segs.reduce((sum, seg) => sum + seg.w, 0);
+        if (total <= 980) break;
+        size -= 4;
+      }
+      let x = 640 - total / 2;
+      for (const seg of segs) {
+        if (seg.align === "right") {
+          ctx.textAlign = "right";
+          ctx.fillText(seg.text, x + seg.w, y);
+        } else {
+          ctx.textAlign = "left";
+          ctx.fillText(seg.text, x, y);
+        }
+        x += seg.w;
+      }
+      ctx.textAlign = "center";
+    };
+    drawTeamLine(0, 342);
+    drawTeamLine(1, 416);
+    {
+      const ggLine = gg
+        ? "GG — " + (gg.team === 0 ? "HAR" : "FER") + " #" + gg.number + " " + gg.route
+        : "DECIDED IN REGULATION";
       let size = 76;
       ctx.font = "900 " + size + "px Arial, sans-serif";
-      while (ctx.measureText(line).width > 980 && size > 56) {
+      while (ctx.measureText(ggLine).width > 980 && size > 56) {
         size -= 4;
         ctx.font = "900 " + size + "px Arial, sans-serif";
       }
-      ctx.fillText(line, 640, ly);
-      ly += 74;
+      ctx.textAlign = "center";
+      ctx.fillText(ggLine, 640, 490);
     }
     try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
     // Match stats on one bold line at cover-scale type.
@@ -1356,14 +1411,15 @@ function drawCards(ctx, state) {
     // counter is true but reads implausible beside the shot
     // balance, so the card carries only stats that reconcile at
     // a glance.
-    // Single-space separators buy the +2px type step inside the
-    // card's 980px budget (double spaces capped the line at 44px).
+    // Tight dot separators buy the type step inside the card:
+    // spaced separators capped the line at 46px (marginal at
+    // 256); tight dots hold 50px within the 1000px budget.
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
-      + " · SAVES " + stats.saves[0] + "–" + stats.saves[1]
-      + " · CORNERS " + stats.corners[0] + "–" + stats.corners[1];
-    let statsSize = 50;
+      + "·SAVES " + stats.saves[0] + "–" + stats.saves[1]
+      + "·CORNERS " + stats.corners[0] + "–" + stats.corners[1];
+    let statsSize = 54;
     ctx.font = "900 " + statsSize + "px Arial, sans-serif";
-    while (ctx.measureText(statsLine).width > 980 && statsSize > 42) {
+    while (ctx.measureText(statsLine).width > 1000 && statsSize > 46) {
       statsSize -= 2;
       ctx.font = "900 " + statsSize + "px Arial, sans-serif";
     }
@@ -1399,7 +1455,7 @@ function drawCards(ctx, state) {
       + " — " + motmCredit,
       640, 598
     );
-    ctx.font = "900 44px Arial, sans-serif";
+    ctx.font = "900 48px Arial, sans-serif";
     ctx.fillStyle = COLORS.accent;
     ctx.fillText("R — REMATCH", 640, 642);
   }
@@ -1424,8 +1480,9 @@ function drawCards(ctx, state) {
     ctx.font = "900 42px Arial, sans-serif";
     ctx.fillText("HARBOUR DERBY", 640, 102);
     ctx.fillStyle = COLORS.text;
-    // 46px subtitle: 7.3px cap at 256 (40px read marginal).
-    ctx.font = "900 46px Arial, sans-serif";
+    // 48px subtitle: 7.6px cap at 256 (46px still read
+    // marginal at glance speed).
+    ctx.font = "900 48px Arial, sans-serif";
     try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
     ctx.fillText("FIRST TO 3 · GOLDEN GOAL", 640, 142);
     try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
