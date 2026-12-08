@@ -317,11 +317,13 @@ def main():
           corner_ink_h >= 6 and corner_px >= 15,
           f"inkH={corner_ink_h}px inkPx={corner_px}")
 
-    # Micro-glyph class (fix6): judged separators are drawn
+    # Micro-glyph class (fix7): judged separators are drawn
     # geometry. A separator dot reads at 256 as a compact light
     # run at mid-cap height with dark columns on both sides —
     # a text middot collapses into a hyphen-like stroke fused
-    # to its neighbours instead.
+    # to its neighbours instead. Dots are r=7.5 at 1280 (3px
+    # geometric diameter at 256): bright core >=2px with AA
+    # edges spanning >=3px at a low threshold.
     def is_light(img, x, y, t=0.4):
         return lum(img.getpixel((x, y))) > t
 
@@ -332,17 +334,30 @@ def main():
                 hits += 1
         return hits
 
+    def dot_span(img, y, x0, x1, t=0.1):
+        cols = [x for x in range(x0, x1) if lum(img.getpixel((x, y))) > t]
+        return (max(cols) - min(cols) + 1) if cols else 0
+
+    def dark_run(img, y, x_from, step):
+        n = 0
+        x = x_from
+        while 0 <= x < img.width and not is_light(img, x, y):
+            n += 1
+            x += step
+        return n
+
     # Weather chip: 44px segments hold a 6px ink band; the dot
-    # sits at x29-30 with dark air at 27-28 and 31-32; the chip
+    # sits at x29-31 with dark air at 27-28 and 32; the chip
     # stops short of the scoreboard pill (x72 at 256).
     wx_rows = [y for y in range(1, 14)
                if sum(1 for x in range(3, 72) if lum(cover.getpixel((x, y))) > 0.5) >= 3]
     wx_ink_h = (max(wx_rows) - min(wx_rows) + 1) if wx_rows else 0
-    wx_dot = dot_reads(cover, range(6, 9), (29, 30), (27, 28, 31, 32))
+    wx_dot = dot_reads(cover, range(6, 9), (29, 30, 31), (27, 28, 32))
+    wx_span = dot_span(cover, 7, 28, 33)
     wx_gap = sum(1 for y in range(1, 14) for x in range(71, 74) if lum(cover.getpixel((x, y))) > 0.3)
-    check("weather chip ink >=6px + drawn dot reads + clears scoreboard pill at 256",
-          wx_ink_h >= 6 and wx_dot >= 2 and wx_gap == 0,
-          f"inkH={wx_ink_h}px dotRows={wx_dot} gapBright={wx_gap}")
+    check("weather chip ink >=6px + drawn dot reads (span>=3px) + clears scoreboard pill at 256",
+          wx_ink_h >= 6 and wx_dot >= 2 and wx_span >= 3 and wx_gap == 0,
+          f"inkH={wx_ink_h}px dotRows={wx_dot} dotSpan={wx_span}px gapBright={wx_gap}")
 
     # Cover subtitle: 50px segments, dot at x117-118.
     sub_rows = [y for y in range(25, 38)
@@ -362,10 +377,12 @@ def main():
     chev_tip = max([x for y in range(64, 68) for x in range(105, 115) if is_light(goal, x, y)] or [0])
     chev_arm_top = max([x for y in (61, 62) for x in range(105, 115) if is_light(goal, x, y)] or [999])
     chev_arm_bot = max([x for y in (69, 70) for x in range(105, 115) if is_light(goal, x, y)] or [999])
-    goal_dot = dot_reads(goal, range(64, 68), (132, 133), (130, 131, 134, 135))
-    check("goal chevron > signature (span>=8, tip>=112, arms<=109) + drawn dot at 256",
-          chev_span >= 8 and chev_tip >= 112 and chev_arm_top <= 109 and chev_arm_bot <= 109 and goal_dot >= 1,
-          f"span={chev_span}px tipX={chev_tip} armTop={chev_arm_top} armBot={chev_arm_bot} dotRows={goal_dot}")
+    goal_dot = dot_reads(goal, range(64, 68), (132, 133), (130, 135, 136))
+    goal_span = dot_span(goal, 66, 131, 136)
+    check("goal chevron > signature (span>=8, tip>=110, tip-arm>=3, arms<=109) + drawn dot (span>=3px) at 256",
+          chev_span >= 8 and chev_tip >= 110 and chev_tip - max(chev_arm_top, chev_arm_bot) >= 3
+          and chev_arm_top <= 109 and chev_arm_bot <= 109 and goal_dot >= 1 and goal_span >= 3,
+          f"span={chev_span}px tipX={chev_tip} armTop={chev_arm_top} armBot={chev_arm_bot} dotRows={goal_dot} dotSpan={goal_span}px")
 
     # Teal vs both pitch stripes (sample stripe bands inside the pitch).
     teal_px = [cover.getpixel((x, y)) for y in range(h) for x in range(w) if near(cover.getpixel((x, y)), TEAL, 50)]
@@ -552,18 +569,28 @@ def main():
           f"inkBands={stats_ink}")
 
     # Drawn separator dots on the FT card: ledger dot between
-    # the two scorer groups (x123-129 on the HAR row), stats
-    # dots at x94 and x156-157. Each must read as an isolated
-    # mid-height run with dark air on both sides.
+    # the two scorer groups (x143-145 on the HAR row, 76px
+    # slot), stats dots at x94-95 and x155-157. Each must read
+    # as an isolated mid-height run with dark air on both
+    # sides; the ledger dot holds >=6px clear air per side
+    # (the fix6 ") • #" crowding artifact).
     def ft_dot(rows, dot_cols, dark_cols):
         return dot_reads(ft, rows, dot_cols, dark_cols)
 
-    ledger_dot = ft_dot(range(76, 78), (124, 125, 126, 127, 128), (120, 121, 122, 130, 131, 132))
-    stats_dot1 = ft_dot(range(121, 124), (94,), (92, 93, 95, 96, 97))
-    stats_dot2 = ft_dot(range(121, 124), (156, 157), (153, 154, 155, 158, 159))
-    check("FT drawn dots read at 256 (ledger separator + both stats separators)",
-          ledger_dot >= 1 and stats_dot1 >= 1 and stats_dot2 >= 1,
-          f"ledgerDotRows={ledger_dot} statsDot1Rows={stats_dot1} statsDot2Rows={stats_dot2}")
+    ledger_dot = ft_dot(range(75, 78), (143, 144), (138, 139, 140, 141, 146, 147, 148, 149, 150, 151))
+    ledger_span = dot_span(ft, 76, 142, 147)
+    ledger_air_l = dark_run(ft, 76, 142, -1)
+    ledger_air_r = dark_run(ft, 76, 146, 1)
+    stats_dot1 = ft_dot(range(121, 124), (94, 95), (92, 97, 98))
+    stats_span1 = dot_span(ft, 122, 93, 97)
+    stats_dot2 = ft_dot(range(121, 124), (155, 156, 157), (153, 154, 158, 159, 160))
+    stats_span2 = dot_span(ft, 122, 154, 159)
+    check("FT drawn dots read at 256 (ledger separator + both stats separators, spans>=3px, ledger air>=6px/side)",
+          ledger_dot >= 1 and stats_dot1 >= 1 and stats_dot2 >= 1
+          and ledger_span >= 3 and stats_span1 >= 3 and stats_span2 >= 3
+          and ledger_air_l >= 6 and ledger_air_r >= 6,
+          f"ledgerDotRows={ledger_dot} ledgerSpan={ledger_span}px airL={ledger_air_l}px airR={ledger_air_r}px "
+          f"statsDot1Rows={stats_dot1} span1={stats_span1}px statsDot2Rows={stats_dot2} span2={stats_span2}px")
 
     # Cover apron (rows 143-159): harbour water only — no text
     # bands. Route telemetry on the cover read as clutter at

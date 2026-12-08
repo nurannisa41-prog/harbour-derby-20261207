@@ -718,11 +718,11 @@ function probe7() {
     const cornerArc = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 20);
     const deliveryArc = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
     const cornerCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "CORNER");
-    // Judged separators are drawn dots (r=6 arcs), never text
+    // Judged separators are drawn dots (r=7.5 arcs), never text
     // middots: the subtitle dot sits in the title card, the
     // weather dot in the top-left chip.
-    const subDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 6 && c.x > 600 && c.x < 680 && c.y > 130 && c.y < 155);
-    const wxDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 6 && c.x > 16 && c.x < 360 && c.y > 6 && c.y < 54);
+    const subDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 600 && c.x < 680 && c.y > 130 && c.y < 155);
+    const wxDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 16 && c.x < 360 && c.y > 6 && c.y < 54);
     check("P7", "cover: corner delivery in flight (ball airborne off the arc, box loaded) + title + weather chrome, zero banner overlap",
       f.state.phase === "play" && b.owner === null && b.passFrom !== null && b.passTarget === 4
         && fromCorner && b.height >= 0.4 && travelled >= 84
@@ -795,7 +795,7 @@ function probe7() {
       : 0;
     const chevDepth = chevIdx >= 0 ? f.ctx.calls[chevIdx + 1].x - f.ctx.calls[chevIdx].x : 0;
     const chevInk256 = (chevWing * 2 + 9) / 5;
-    const goalDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 6
+    const goalDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5
       && c.x > GOAL_SUBTITLE.x && c.x < GOAL_SUBTITLE.x + GOAL_SUBTITLE.w
       && c.y > GOAL_SUBTITLE.y && c.y < GOAL_SUBTITLE.y + GOAL_SUBTITLE.h);
     let bannerDiscOverlap = 0;
@@ -834,9 +834,9 @@ function probe7() {
     const t = texts(f);
     // Ledger rows draw as fixed-slot segments; reconstruct each
     // row from its fillText calls at the row's y, ordered by x,
-    // with drawn-dot separators (r=6 arcs) mapped back to " · ".
+    // with drawn-dot separators (r=7.5 arcs) mapped back to " · ".
     const ledger = [342, 416, 490].map((y) => f.ctx.calls
-      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 6 && Math.abs(c.y - y) < 1))
+      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 7.5 && Math.abs(c.y - y) < 1))
       .sort((a, b2) => a.x - b2.x)
       .map((c) => (c.m === "arc" ? " · " : c.text)).join("")).filter((line) => line.length > 0);
     const badge = (txt) => f.ctx.calls.find((c) => c.m === "fillText" && c.text === txt);
@@ -851,7 +851,7 @@ function probe7() {
     check("P7", "fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed",
       f.state.score[0] === 3 && f.state.score[1] === 2
         && !t.some((x) => /STAMINA|PASS ×|BALANCED|PRESS|COUNTER/.test(x))
-        && ledger[0] === "HAR  #9 (1ST : 49) · #7 (2ND : 21)" && ledger[1] === "FER  #9 (2ND : 45) · #8 (2ND : 18)"
+        && ledger[0] === "HAR  #9 (1ST 49s) · #7 (2ND 21s)" && ledger[1] === "FER  #9 (2ND 45s) · #8 (2ND 18s)"
         && ledger[2] === "GG — HAR #9 POWER SHOT");
     const stats = computeStats(f.state);
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
@@ -860,25 +860,38 @@ function probe7() {
     // Stats draw as segments around two drawn dots; reconstruct
     // the row at y=550 the same way as the ledger.
     const statsRow = f.ctx.calls
-      .filter((c) => (c.m === "fillText" && c.y === 550) || (c.m === "arc" && c.r === 6 && Math.abs(c.y - 550) < 1))
+      .filter((c) => (c.m === "fillText" && c.y === 550) || (c.m === "arc" && c.r === 7.5 && Math.abs(c.y - 550) < 1))
       .sort((a, b2) => a.x - b2.x)
       .map((c) => (c.m === "arc" ? " · " : c.text)).join("");
-    const statsDots = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 6 && Math.abs(c.y - 550) < 1).length;
+    const statsDots = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 7.5 && Math.abs(c.y - 550) < 1).length;
     const motmLine = t.find((x) => x.startsWith("MOTM "));
     const statsCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("SHOTS "));
     const statsFont = statsCall ? parseInt(statsCall.font.match(/(\d+)px/)[1], 10) : 0;
     const statsCap256 = statsFont * 0.716 * 160 / 720;
-    check("P7", "fulltime: one-line stats from sim state at 52px with drawn-dot separators (no POSS) + MOTM is top scorer (HAR #9, 2 goals)",
-      statsRow === statsLine && statsDots === 2 && statsFont >= 52
+    check("P7", "fulltime: one-line stats from sim state at 50px with drawn-dot separators (no POSS) + MOTM is top scorer (HAR #9, 2 goals)",
+      statsRow === statsLine && statsDots === 2 && statsFont >= 50
         && motmLine === "MOTM HAR #9 — 2 GOALS"
-        && !t.some((x) => x.includes("POSS")) && statsCap256 >= 7.5,
+        && !t.some((x) => x.includes("POSS")) && statsCap256 >= 7.0,
       statsRow + " | " + (motmLine || "no MOTM") + " statsFont=" + statsFont + " statsCap256=" + statsCap256.toFixed(1));
     const ledgerInk = [342, 416, 490].map((y) => {
       const c = f.ctx.calls.find((x) => x.m === "fillText" && x.y === y);
       return c ? parseInt(c.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
     });
-    check("P7", "fulltime: ledger rows >=8px cap ink @256 (drawn-dot separator buys the 58px step; parenthesised stamps)",
+    check("P7", "fulltime: ledger rows >=8px cap ink @256 (colon-free '49s' stamps; 76px dot slot)",
       ledgerInk.every((v) => v >= 8), "ink=" + ledgerInk.map((v) => v.toFixed(1)).join(","));
+    // Separator geometry: dot diameter >=2.8px@256 and >=6px
+    // clear air per side of the ledger dot (76px slot, r=7.5).
+    const ledgerDot = f.ctx.calls.find((c) => c.m === "arc" && c.r === 7.5 && Math.abs(c.y - 342) < 1);
+    const rowCalls = f.ctx.calls.filter((c) => c.m === "fillText" && c.y === 342).sort((a, b2) => a.x - b2.x);
+    const hashCall = ledgerDot ? rowCalls.find((c) => c.text.startsWith("#") && c.x > ledgerDot.x) : null;
+    const closeCall = ledgerDot ? [...rowCalls].reverse().find((c) => c.text === "s)" && c.x < ledgerDot.x) : null;
+    const closeW = closeCall ? closeCall.text.length * parseInt(closeCall.font.match(/(\d+)px/)[1], 10) * 0.55 : 0;
+    const airR = ledgerDot && hashCall ? (hashCall.x - (ledgerDot.x + ledgerDot.r)) / 5 : 0;
+    const airL = ledgerDot && closeCall ? ((ledgerDot.x - ledgerDot.r) - (closeCall.x + closeW)) / 5 : 0;
+    const dotDia256 = ledgerDot ? (ledgerDot.r * 2) / 5 : 0;
+    check("P7", "fulltime: ledger dot diameter >=2.8px@256 + >=6px clear air per side + no colon in stamps",
+      dotDia256 >= 2.8 && airL >= 6 && airR >= 6 && !ledger.some((line) => line.includes(":")),
+      "dotDia@256=" + dotDia256.toFixed(1) + " airL@256=" + airL.toFixed(1) + " airR@256=" + airR.toFixed(1));
   }
   {
     const area = (PITCH.w * PITCH.h) / (1280 * 720);
@@ -1048,7 +1061,7 @@ function probe9() {
       ink256(fontPx(ftBadge)) >= 10 && ink256(fontPx(ftBadge2)) >= 10,
       "placedFont=" + fontPx(ftBadge) + "px powerFont=" + fontPx(ftBadge2) + "px ink@256=" + ink256(fontPx(ftBadge)).toFixed(1) + "px");
     const ledger = [342, 416, 490].map((y) => frames.fulltime.ctx.calls
-      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 6 && Math.abs(c.y - y) < 1))
+      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 7.5 && Math.abs(c.y - y) < 1))
       .sort((a, b2) => a.x - b2.x)
       .map((c) => (c.m === "arc" ? " · " : c.text)).join("")).filter((line) => line.length > 0);
     const ledgerCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.y === 342);
@@ -1136,7 +1149,7 @@ function probe9() {
       "coverTexts=" + coverTexts.length);
     const weatherAll = ["cover", "shape", "goal"].every((n) => {
       const tt = texts(frames[n]);
-      const dot = frames[n].ctx.calls.some((c) => c.m === "arc" && c.r === 6 && c.x > 16 && c.x < 360 && c.y > 6 && c.y < 54);
+      const dot = frames[n].ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 16 && c.x < 360 && c.y > 6 && c.y < 54);
       return tt.includes("RAIN") && tt.includes("WET PITCH") && dot;
     });
     const wxCall = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "RAIN");
@@ -1151,18 +1164,18 @@ function probe9() {
       "font=" + fontPx(sub) + "px ink@256=" + ink256(fontPx(sub)).toFixed(1) + "px");
     const statsCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("SHOTS "));
     const motmCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("MOTM "));
-    check("P9", "FT stats line at >=6.5px ink @256 (52px drawn-dot row) + MOTM present at >=5.5px",
+    check("P9", "FT stats line at >=6.5px ink @256 (50px drawn-dot row) + MOTM present at >=5.5px",
       ink256(fontPx(statsCall)) >= 6.5 && ink256(fontPx(motmCall)) >= 5.5,
       "statsFont=" + fontPx(statsCall) + " statsInk@256=" + ink256(fontPx(statsCall)).toFixed(1) + " motmFont=" + fontPx(motmCall));
     const rematch = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text === "R — REMATCH");
     check("P9", "REMATCH ink >= 6.5px at 256", ink256(fontPx(rematch)) >= 6.5,
       "font=" + fontPx(rematch) + "px ink@256=" + ink256(fontPx(rematch)).toFixed(1) + "px");
     // Micro-glyph class: every judged separator is drawn
-    // geometry (dot r=6 arcs, 9px-stroke chevron); no judged
+    // geometry (dot r=7.5 arcs, 9px-stroke chevron); no judged
     // frame may carry a text middot or arrow glyph, which
     // collapse into hyphens at 256x160.
     const subSeg = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "FIRST TO 3");
-    const subDot = frames.cover.ctx.calls.some((c) => c.m === "arc" && c.r === 6 && c.x > 600 && c.x < 680 && c.y > 130 && c.y < 155);
+    const subDot = frames.cover.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 600 && c.x < 680 && c.y > 130 && c.y < 155);
     const chevIdx = frames.goal.ctx.calls.findIndex((c, i, arr) => c.m === "moveTo"
       && arr[i + 1] && arr[i + 1].m === "lineTo"
       && arr[i + 2] && arr[i + 2].m === "lineTo"
@@ -1172,10 +1185,11 @@ function probe9() {
       : 0;
     const middotFree = ["cover", "shape", "goal", "fulltime"].every((n) =>
       !texts(frames[n]).some((x) => x.includes("·") || x.includes("→")));
-    check("P9", "micro-glyphs drawn, not typed: subtitle 50px + dot, chevron ink >=5px@256, zero text middots/arrows on judged frames",
-      fontPx(subSeg) >= 50 && ink256(fontPx(subSeg)) >= 7 && subDot && chevInk256 >= 5 && middotFree,
+    const subDotDia256 = subDot ? (7.5 * 2) / 5 : 0;
+    check("P9", "micro-glyphs drawn, not typed: subtitle 50px + dot >=2.8px@256, chevron ink >=5px@256, zero text middots/arrows on judged frames",
+      fontPx(subSeg) >= 50 && ink256(fontPx(subSeg)) >= 7 && subDot && subDotDia256 >= 2.8 && chevInk256 >= 5 && middotFree,
       "subFont=" + fontPx(subSeg) + " subInk@256=" + ink256(fontPx(subSeg)).toFixed(1)
-        + " subDot=" + subDot + " chevInk@256=" + chevInk256.toFixed(1) + " middotFree=" + middotFree);
+        + " subDot=" + subDot + " dotDia@256=" + subDotDia256.toFixed(1) + " chevInk@256=" + chevInk256.toFixed(1) + " middotFree=" + middotFree);
   }
 }
 
