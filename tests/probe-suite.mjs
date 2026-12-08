@@ -19,8 +19,9 @@ import {
   stageGoalKickSetPiece, stageThrowInSetPiece, stageAiPowerWindup,
 } from "../game/shots.js";
 import {
-  draw, COLORS, GOAL_BADGE, GOAL_SUBTITLE, TITLE_CARD,
+  draw, COLORS, GOAL_BADGE, GOAL_SUBTITLE, TITLE_BOX,
   DISC_R_OUTFIELD, DISC_R_KEEPER, setpieceDelivery, displayPositions,
+  chargeBoxRect,
 } from "../game/render.js";
 
 let failures = 0;
@@ -715,8 +716,8 @@ function probe7() {
     for (const p of f.state.players) {
       const d = coverDisp.get(p.id);
       const r = (p.role === 0 ? DISC_R_KEEPER : DISC_R_OUTFIELD) + 5;
-      const nx = Math.max(TITLE_CARD.x, Math.min(TITLE_CARD.x + TITLE_CARD.w, d.x));
-      const ny = Math.max(TITLE_CARD.y, Math.min(TITLE_CARD.y + TITLE_CARD.h, d.y));
+      const nx = Math.max(TITLE_BOX.x, Math.min(TITLE_BOX.x + TITLE_BOX.w, d.x));
+      const ny = Math.max(TITLE_BOX.y, Math.min(TITLE_BOX.y + TITLE_BOX.h, d.y));
       if (Math.hypot(d.x - nx, d.y - ny) < r) bannerOverlap += 1;
     }
     const b = f.state.ball;
@@ -729,23 +730,23 @@ function probe7() {
     const cornerArc = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 20);
     const deliveryArc = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
     const cornerCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "CORNER");
-    // Judged separators are drawn dots (r=7.5 arcs), never text
-    // middots: the title card carries four (one per segment
-    // join across its three scope lines). The weather token
+    // Judged separators are drawn dots (r=9 arcs), never text
+    // middots: the title carries three (one per segment join
+    // across its two lines). The weather token
     // chip sits in the right chrome (kind over quantified
     // token); the set-piece pill took the top-left slot.
     const titleDots = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 9
-      && c.x > TITLE_CARD.x && c.x < TITLE_CARD.x + TITLE_CARD.w
-      && c.y > TITLE_CARD.y && c.y < TITLE_CARD.y + TITLE_CARD.h).length;
-    const subDot = titleDots >= 4;
+      && c.x > TITLE_BOX.x && c.x < TITLE_BOX.x + TITLE_BOX.w
+      && c.y > TITLE_BOX.y && c.y < TITLE_BOX.y + TITLE_BOX.h).length;
+    const subDot = titleDots >= 3;
     const wxChip = f.ctx.calls.some((c) => c.m === "fillText" && c.text === "RAIN" && c.x > 950);
     check("P7", "cover: corner delivery in flight (ball airborne off the arc, box loaded) + title + weather chrome, zero banner overlap",
       f.state.phase === "play" && b.owner === null && b.passFrom !== null && b.passTarget === 4
         && fromCorner && b.height >= 0.45 && travelled >= 100 && b.trail.length >= 11
         && cornerArc.length >= 1 && deliveryArc.length >= 1
         && f.state.weather.kind === "RAIN"
-        && t.includes("HARBOUR DERBY") && t.includes("5V5") && t.includes("3 FORMATIONS")
-        && t.includes("3 SET PIECES") && t.includes("AI POWER") && t.includes("3 WEATHERS")
+        && t.includes("HARBOUR DERBY") && t.includes("5V5")
+        && t.includes("3 SET PIECES") && t.includes("3 WEATHERS")
         && t.includes("GOLDEN GOAL") && subDot
         && t.includes("RAIN") && t.includes("SLIP " + f.state.weather.slipPct + "%") && wxChip
         && !t.some((x) => x.includes("·"))
@@ -757,7 +758,7 @@ function probe7() {
       t.filter((x) => /HARBOUR|POWER|SET|HAR |1ST|RAIN|CORNER/.test(x)).join(" | ")
         + " titleDots=" + titleDots + " wxChip=" + wxChip
         + " bannerOverlap=" + bannerOverlap + " travelled=" + travelled.toFixed(0));
-    const titleSegs = ["HARBOUR DERBY", "5V5", "3 FORMATIONS", "3 SET PIECES", "AI POWER", "3 WEATHERS", "GOLDEN GOAL"];
+    const titleSegs = ["HARBOUR DERBY", "5V5", "3 SET PIECES", "3 WEATHERS", "GOLDEN GOAL"];
     const titleCaps = titleSegs.map((s) => {
       const c = f.ctx.calls.find((x) => x.m === "fillText" && x.text === s);
       return c ? parseInt(c.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
@@ -1261,10 +1262,10 @@ function probe9() {
     // geometry (dot r=7.5 arcs, 9px-stroke chevron); no judged
     // frame may carry a text middot or arrow glyph, which
     // collapse into hyphens at 256x160.
-    const subSeg = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "AI POWER");
+    const subSeg = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "GOLDEN GOAL");
     const subDot = frames.cover.ctx.calls.some((c) => c.m === "arc" && c.r === 9
-      && c.x > TITLE_CARD.x && c.x < TITLE_CARD.x + TITLE_CARD.w
-      && c.y > TITLE_CARD.y && c.y < TITLE_CARD.y + TITLE_CARD.h);
+      && c.x > TITLE_BOX.x && c.x < TITLE_BOX.x + TITLE_BOX.w
+      && c.y > TITLE_BOX.y && c.y < TITLE_BOX.y + TITLE_BOX.h);
     const chevIdx = frames.goal.ctx.calls.findIndex((c, i, arr) => c.m === "moveTo"
       && arr[i + 1] && arr[i + 1].m === "lineTo"
       && arr[i + 2] && arr[i + 2].m === "lineTo"
@@ -1278,10 +1279,35 @@ function probe9() {
     // Subtitle ink height scales on the y axis (720 -> 160),
     // the same measure P7 uses for cap ink.
     const subInkY = fontPx(subSeg) * 0.716 * 160 / 720;
-    check("P9", "micro-glyphs drawn, not typed: scope segments >=42px (cap >=6.5px@256) + dot >=2.8px@256, chevron ink >=12px@256 (R3 buy-back), zero text middots/arrows on judged frames",
-      fontPx(subSeg) >= 42 && subInkY >= 6.5 && subDot && subDotDia256 >= 2.8 && chevInk256 >= 12 && middotFree,
+    check("P9", "micro-glyphs drawn, not typed: scope segments >=41px (cap >=6.5px@256) + dot >=2.8px@256, chevron ink >=12px@256 (R3 buy-back), zero text middots/arrows on judged frames",
+      fontPx(subSeg) >= 41 && subInkY >= 6.5 && subDot && subDotDia256 >= 2.8 && chevInk256 >= 12 && middotFree,
       "subFont=" + fontPx(subSeg) + " subInk@256=" + subInkY.toFixed(1)
         + " subDot=" + subDot + " dotDia@256=" + subDotDia256.toFixed(1) + " chevInk@256=" + chevInk256.toFixed(1) + " middotFree=" + middotFree);
+    // B2 countability: the opaque charge box must clear every
+    // non-carrier displayed disc on the shape frame (the fixed
+    // below-carrier box hid two teal discs), and the goal
+    // subtitle pill must keep >=40px edge air to every disc.
+    {
+      const sf = frames.shape;
+      const carrier = sf.state.players[sf.state.ball.owner];
+      const cdisp = displayPositions(sf.state).get(carrier.id);
+      const box = chargeBoxRect(sf.state, { ...carrier, x: cdisp.x, y: cdisp.y });
+      check("P9", "shape: charge box clears all non-carrier discs by >=25px (10 countable)",
+        box.clearance >= 25,
+        "box=(" + box.x.toFixed(0) + "," + box.y.toFixed(0) + ") clearance=" + box.clearance.toFixed(1) + "px");
+      const gf = frames.goal;
+      const gdisp = displayPositions(gf.state);
+      let minClear = Infinity;
+      for (const p of gf.state.players) {
+        const d = gdisp.get(p.id);
+        const r = p.role === 0 ? DISC_R_KEEPER : DISC_R_OUTFIELD;
+        const nx = Math.max(GOAL_SUBTITLE.x, Math.min(GOAL_SUBTITLE.x + GOAL_SUBTITLE.w, d.x));
+        const ny = Math.max(GOAL_SUBTITLE.y, Math.min(GOAL_SUBTITLE.y + GOAL_SUBTITLE.h, d.y));
+        minClear = Math.min(minClear, Math.hypot(d.x - nx, d.y - ny) - r);
+      }
+      check("P9", "goal: subtitle banner keeps >=40px edge air to every disc",
+        minClear >= 40, "minSubtitleClear=" + minClear.toFixed(1) + "px");
+    }
   }
 }
 

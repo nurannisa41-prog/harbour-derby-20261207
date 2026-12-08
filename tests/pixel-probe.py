@@ -315,11 +315,11 @@ def main():
 
     # Charge chip carries its POWER label (gold glyphs above the
     # % numerals) so the readout cannot be mistaken for a second
-    # stamina meter. Widened chip at 256-coords x78-124,
-    # y66-86 (carrier display pos + chip offsets, R3 staging).
-    power_px = sum(1 for y in range(66, 76) for x in range(78, 125)
+    # stamina meter. Box placed left of the carrier by the
+    # clearance solver: 256-coords x44-90, y42-63 (R3 staging).
+    power_px = sum(1 for y in range(43, 53) for x in range(44, 91)
                    if near(shape.getpixel((x, y)), GOLD, 70))
-    pct_px = sum(1 for y in range(75, 87) for x in range(78, 125)
+    pct_px = sum(1 for y in range(52, 64) for x in range(44, 91)
                  if lum(shape.getpixel((x, y))) > 0.5)
     check("charge chip POWER label + % numerals read at 256",
           power_px >= 8 and pct_px >= 10,
@@ -334,7 +334,7 @@ def main():
     corner_ink_h = (max(corner_rows) - min(corner_rows) + 1) if corner_rows else 0
     corner_px = sum(1 for y in range(3, 16) for x in range(9, 63)
                     if lum(cover.getpixel((x, y))) > 0.5)
-    corner_gap = sum(1 for y in range(2, 16) for x in range(63, 72)
+    corner_gap = sum(1 for y in range(2, 13) for x in range(63, 72)
                      if lum(cover.getpixel((x, y))) > 0.3)
     check("CORNER pill ink >=7px cap + >=10px air to score pill at 256",
           corner_ink_h >= 7 and corner_px >= 15 and corner_gap == 0,
@@ -424,7 +424,10 @@ def main():
                 for (ra, rb) in light_runs(img, yy, x0, x1):
                     if not (rb < a - 1 or ra > b + 1):
                         span = max(span, rb - ra + 1)
-            score = min(gap_l, gap_r)
+            # Edge gaps (99) cap at 3 and ties break toward
+            # the window centre, so a glyph fragment at the
+            # window edge cannot outscore the centred dot.
+            score = min(gap_l, gap_r, 3) * 100 - abs((a + b) / 2 - (x0 + x1) / 2)
             if best is None or score > best[4]:
                 best = (a, b, gap_l, gap_r, score, span)
         if best is None:
@@ -449,20 +452,22 @@ def main():
         return (max(rows) - min(rows) + 1) if rows else 0
     wx_kind_h = ink_band_h(cover, 2, 14, 199, 251)
     wx_tok_h = ink_band_h(cover, 12, 24, 199, 251, t=0.32)
-    wx_gap = sum(1 for y in range(2, 24) for x in range(185, 195)
+    wx_gap = sum(1 for y in range(2, 13) for x in range(185, 195)
                  if lum(cover.getpixel((x, y))) > 0.3)
     check("weather token chip: kind + token ink >=7px each + clears scoreboard pill at 256",
           wx_kind_h >= 7 and wx_tok_h >= 7 and wx_gap == 0,
           f"kindInkH={wx_kind_h}px tokenInkH={wx_tok_h}px gapBright={wx_gap}")
 
-    # Title card: three scope lines (L1 "HARBOUR DERBY / 5V5",
-    # L2 "3 FORMATIONS / 3 SET PIECES", L3 "AI POWER / 3
+    # Title: two stroked text lines over the pitch (L1
+    # "HARBOUR DERBY / 5V5" big, L2 "3 SET PIECES / 3
     # WEATHERS / GOLDEN GOAL"), each >=7px ink rows with
     # drawn-dot separators located dynamically per line.
-    # Muse2 triple gate: title->subtitle gap >=2 clear rows.
+    # Muse2 margin targets: title->subtitle gap >=3 rows,
+    # chrome (scoreboard + title, i.e. title bottom ink
+    # row - 1) <=28 rows, pitch >=112 rows.
     def line_bands(y0, y1):
         rows = [y for y in range(y0, y1)
-                if sum(1 for x in range(25, 186) if lum(cover.getpixel((x, y))) > 0.45) >= 3]
+                if sum(1 for x in range(70, 190) if lum(cover.getpixel((x, y))) > 0.45) >= 3]
         bands = []
         for y in rows:
             if bands and y - bands[-1][1] <= 1:
@@ -470,58 +475,71 @@ def main():
             else:
                 bands.append([y, y])
         return bands
-    title_bands = line_bands(15, 55)
-    title_ink = [b[1] - b[0] + 1 for b in title_bands[:3]]
+    title_bands = line_bands(10, 34)
+    title_ink = [b[1] - b[0] + 1 for b in title_bands[:2]]
     title_gap = (title_bands[1][0] - title_bands[0][1] - 1) if len(title_bands) >= 2 else 0
-    title_gap2 = (title_bands[2][0] - title_bands[1][1] - 1) if len(title_bands) >= 3 else 0
-    l1d = find_dot_run2(cover, 26, 115, 180)
-    l2d = find_dot_run2(cover, 36, 100, 160)
-    l3d = find_dot_run2(cover, 46, 50, 105)
-    l3d2 = find_dot_run2(cover, 46, 150, 205)
-    l1_dot_x = l1d[0] if l1d else -1
-    l2_dot_x = l2d[0] if l2d else -1
-    l3_dot_x = l3d[0] if l3d else -1
-    check("title card: 3 scope lines ink >=7px + drawn dots read + title->subtitle gap >=2 rows at 256",
-          len(title_ink) == 3 and min(title_ink) >= 7 and title_gap >= 2 and title_gap2 >= 2
-          and l1d and l2d and l3d and l3d2,
-          f"inkBands={title_ink} gapL1L2={title_gap} gapL2L3={title_gap2} "
-          f"dots=({l1d},{l2d},{l3d},{l3d2})")
+    title_bottom = title_bands[1][1] if len(title_bands) >= 2 else 999
+    l1d = find_dot_run2(cover, 16, 140, 185)
+    l2d = find_dot_run2(cover, 27, 80, 104)
+    l2d2 = find_dot_run2(cover, 27, 146, 172)
+    # Binding gap definition: blank rows from subtitle
+    # bottom ink +1 to the first row containing non-pitch
+    # ink (disc/ball/line/text), full-width scan. Pitch
+    # stripes, wet sheen and rain streaks are pitch, not
+    # ink; kit colours, ball/line whites and text-bright
+    # pixels are ink.
+    def nonpitch_ink(px):
+        return (is_amber(px) or is_teal(px) or lum(px) > 0.45)
+    gap_rows = 0
+    first_ink_row = -1
+    if title_bottom < 900:
+        for y in range(title_bottom + 1, 80):
+            if any(nonpitch_ink(cover.getpixel((x, y))) for x in range(256)):
+                first_ink_row = y
+                break
+            gap_rows += 1
+    check("title: 2 lines ink >=7px + drawn dots read + subtitle->pitch gap >=3 clean rows at 256",
+          len(title_ink) == 2 and min(title_ink) >= 7 and gap_rows >= 3
+          and l1d and l2d and l2d2,
+          f"inkBands={title_ink} gapRows={gap_rows} firstInkRow={first_ink_row} "
+          f"lineGap={title_gap} bands={title_bands[:2]} dots=({l1d},{l2d},{l2d2})")
 
-    # Muse2 triple gate legs 2-3: top chrome (rows above the
-    # first pitch-green row) <=30, pitch height >=110 rows.
+    # Muse2 chrome/pitch gates: chrome = scoreboard rows +
+    # title rows = title bottom ink row - 1 (their 52 =
+    # card bottom row 53 - 1); pitch = green-row extent.
     def is_green(px):
         return px[1] > px[0] + 15 and px[1] > px[2] + 10 and px[0] < 90
     pitch_rows = [y for y in range(h)
                   if sum(1 for x in range(20, 236) if is_green(cover.getpixel((x, y)))) >= 40]
-    chrome_rows = pitch_rows[0] if pitch_rows else 999
+    chrome_rows = title_bottom - 1
     pitch_h_rows = (pitch_rows[-1] - pitch_rows[0] + 1) if pitch_rows else 0
-    check("cover dominance triple gate: top chrome <=30 rows + pitch >=110 rows at 256",
-          chrome_rows <= 30 and pitch_h_rows >= 110,
-          f"chromeRows={chrome_rows} pitchRows={pitch_h_rows} pitchTop={pitch_rows[0] if pitch_rows else '-'}")
+    check("cover dominance: chrome <=28 rows + pitch >=112 rows at 256",
+          chrome_rows <= 28 and pitch_h_rows >= 112,
+          f"chromeRows={chrome_rows} pitchRows={pitch_h_rows} firstGreenRow={pitch_rows[0] if pitch_rows else '-'} titleBottomRow={title_bottom}")
 
     # Goal delta chevron: located dynamically in the subtitle
-    # band (GOAL_SUBTITLE y268-328 at 1280 -> rows 60-73).
+    # band (GOAL_SUBTITLE y256-316 at 1280 -> rows 57-70).
     # The ">" signature: tip reaching right on the middle
     # rows, arms back on the top/bottom rows. R3 buy-back:
     # tip-arm clearance >=5px (R2 measured exactly 3).
-    chev_rows = [y for y in range(58, 76)
+    chev_rows = [y for y in range(54, 72)
                  if any(is_light(goal, x, y) for x in range(80, 115))]
     chev_span = (max(chev_rows) - min(chev_rows) + 1) if chev_rows else 0
     # Chevron isolated from the subtitle text: the arm rows
-    # (59-61 top, 70-72 bottom) are text-free (subtitle cap
-    # rows are 62-68), so the arm columns come from those
+    # (56-58 top, 67-69 bottom) are text-free (subtitle cap
+    # rows are 59-66), so the arm columns come from those
     # rows; the tip is the rightmost light column reachable
     # contiguously from the arm on the middle rows (the "2"
     # glyph sits behind a dark gap and cannot extend it).
-    arm_top_xs = [x for y in (59, 60, 61) for x in range(80, 115) if is_light(goal, x, y)]
+    arm_top_xs = [x for y in (56, 57, 58) for x in range(80, 115) if is_light(goal, x, y)]
     arm_lo = min(arm_top_xs) if arm_top_xs else 0
-    chev_arm_top = max([x for y in (59, 60, 61) for x in range(arm_lo, arm_lo + 14) if is_light(goal, x, y)] or [999])
-    chev_arm_bot = max([x for y in (70, 71, 72) for x in range(arm_lo, arm_lo + 14) if is_light(goal, x, y)] or [999])
+    chev_arm_top = max([x for y in (56, 57, 58) for x in range(arm_lo, arm_lo + 14) if is_light(goal, x, y)] or [999])
+    chev_arm_bot = max([x for y in (67, 68, 69) for x in range(arm_lo, arm_lo + 14) if is_light(goal, x, y)] or [999])
     # Tip window: chevron depth 48px at 1280 = 9.6px at 256,
-    # and the "2" glyph starts >=4px past the tip (chevGap),
-    # so [arm_lo+4, arm_lo+13] holds the tip and no text.
-    chev_tip = max([x for y in (65, 66, 67) for x in range(arm_lo + 4, arm_lo + 14) if is_light(goal, x, y)] or [0])
-    gd = find_dot_run2(goal, 66, 105, 150)
+    # and the "2" glyph starts >=6px past the tip (chevGap
+    # 30px), so [arm_lo+4, arm_lo+13] holds the tip only.
+    chev_tip = max([x for y in (62, 63, 64) for x in range(arm_lo + 4, arm_lo + 14) if is_light(goal, x, y)] or [0])
+    gd = find_dot_run2(goal, 64, 105, 150)
     goal_dot_x = gd[0] if gd else -1
     goal_span = (gd[1] - gd[0] + 1) if gd else 0
     check("goal chevron > signature (span>=10, tip-arm>=5 R3 buy-back) + drawn dot (span>=3px) at 256",
@@ -627,6 +645,50 @@ def main():
     check("goal 10 countable discs at 256 (bundle occludes none)",
           len(gcenters) == 10,
           f"discs={len(gcenters)} centers={gcenters}")
+
+    # Shape: 10 countable discs — the charge box is placed by
+    # clearance solver so it occludes none (B2 countability
+    # FAIL: the fixed below-carrier box hid two teal discs).
+    # Amber mask tightened to the kit core so the gauge arc
+    # (#FFB03D segments) cannot bridge the carrier disc to
+    # its neighbour; fragments centred inside the charge
+    # box (x44-90, y42-63 — label glyphs, solver-guaranteed
+    # disc-free) are excluded.
+    def is_amber_s(px):
+        return 210 <= px[0] <= 250 and 140 <= px[1] <= 185 and 35 <= px[2] <= 85
+    sraw = [[is_amber_s(shape.getpixel((x, y))) or is_teal(shape.getpixel((x, y)))
+             for x in range(w)] for y in range(h)]
+    smask = [[any(sraw[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2)) for xx in range(max(0, x - 1), min(w, x + 2)))
+              for x in range(w)] for y in range(h)]
+    sfrags = [c for c in components(smask, w, h)
+              if len(c) >= 3
+              and sum(1 for p in c if sraw[p[1]][p[0]]) >= 3
+              and 6 <= sum(p[0] for p in c) / len(c) <= 250
+              and 40 <= sum(p[1] for p in c) / len(c) <= 140
+              and not (42 <= sum(p[0] for p in c) / len(c) <= 92
+                       and 40 <= sum(p[1] for p in c) / len(c) <= 65)]
+    sparent = list(range(len(sfrags)))
+
+    def sfind(i):
+        while sparent[i] != i:
+            sparent[i] = sparent[sparent[i]]
+            i = sparent[i]
+        return i
+
+    scents = [(sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c)) for c in sfrags]
+    for i in range(len(sfrags)):
+        for j in range(i + 1, len(sfrags)):
+            if (scents[i][0] - scents[j][0]) ** 2 + (scents[i][1] - scents[j][1]) ** 2 <= 49:
+                sparent[sfind(i)] = sfind(j)
+    sgroups = {}
+    for i, c in enumerate(sfrags):
+        sgroups.setdefault(sfind(i), []).extend(c)
+    scomps = list(sgroups.values())
+    scenters = [(round(sum(p[0] for p in c) / len(c)), round(sum(p[1] for p in c) / len(c)))
+                for c in scomps if len(c) >= 10]
+    check("shape 10 countable discs at 256 (charge box occludes none)",
+          len(scenters) == 10,
+          f"discs={len(scenters)} centers={scenters}")
 
     # Goal: GK zone teal distinctness.
     zone_teal = sum(1 for y in range(55, 116) for x in range(0, 61) if near(goal.getpixel((x, y)), TEAL, 70))
@@ -837,20 +899,19 @@ def main():
         ("weather kind", ss_ink(cover, 199, 251, 2, 14, T_TEXT)),
         ("weather token", ss_ink(cover, 199, 251, 12, 24, T_GOLD)),
         ("set-piece pill", ss_ink(cover, 9, 63, 2, 15, T_TEXT)),
-        ("score", ss_ink(cover, 77, 143, 2, 18, T_TEXT)),
-        ("clock", ss_ink(cover, 144, 180, 2, 18, T_GOLD)),
-        ("title L1", ss_ink(cover, 25, 190, 20, 31, T_GOLD)),
-        ("title L2", ss_ink(cover, 25, 190, 31, 42, T_TEXT)),
-        ("title L3", ss_ink(cover, 25, 190, 41, 52, T_TEXT)),
+        ("score", ss_ink(cover, 77, 143, 2, 13, T_TEXT)),
+        ("clock", ss_ink(cover, 144, 180, 2, 13, T_GOLD)),
+        ("title L1", ss_ink(cover, 70, 190, 11, 21, T_GOLD)),
+        ("title L2", ss_ink(cover, 25, 226, 22, 31, T_TEXT)),
         ("STAMINA label", ss_ink(shape, 106, 152, 17, 27, T_GOLD)),
         ("stamina HAR pill", ss_ink(shape, 74, 105, 23, 33, T_TEXT)),
         ("stamina FER pill", ss_ink(shape, 151, 182, 23, 33, T_TEXT)),
-        ("charge POWER label", ss_ink(shape, 78, 125, 64, 76, T_GOLD)),
-        ("charge %", ss_ink(shape, 78, 125, 75, 87, T_TEXT)),
+        ("charge POWER label", ss_ink(shape, 44, 91, 44, 52, T_GOLD)),
+        ("charge %", ss_ink(shape, 44, 91, 52, 63, T_TEXT)),
         ("PASS chip", ss_ink(shape, 47, 90, 145, 156, T_GOLD)),
         ("formation badge", ss_dark(shape, 100, 150, 145, 156)),
-        ("GOAL! pop", ss_ink(goal, 100, 156, 42, 54, T_GOLD)),
-        ("goal subtitle", ss_ink_cols(goal, [(64, max(65, arm_lo - 3)), (chev_tip + 2, 192)], 60, 73, T_TEXT)),
+        ("GOAL! pop", ss_ink(goal, 100, 156, 40, 53, T_GOLD)),
+        ("goal subtitle", ss_ink_cols(goal, [(64, max(65, arm_lo - 3)), (chev_tip + 2, 192)], 57, 71, T_TEXT)),
         ("goal PLACED badge", ss_dark(goal, 70, 186, 127, 141)),
         ("FULL TIME", ss_ink(ft, 108, 148, 13, 23, T_TEXT)),
         ("GOLDEN GOAL", ss_ink(ft, 100, 156, 24, 33, T_GOLD)),
@@ -873,8 +934,8 @@ def main():
 
     ss_dots = [
         ("title L1 dot", (l1d[1] - l1d[0] + 1) if l1d else 0),
-        ("title L2 dot", (l2d[1] - l2d[0] + 1) if l2d else 0),
-        ("title L3 dot", (l3d[1] - l3d[0] + 1) if l3d else 0),
+        ("title L2 dot1", (l2d[1] - l2d[0] + 1) if l2d else 0),
+        ("title L2 dot2", (l2d2[1] - l2d2[0] + 1) if l2d2 else 0),
         ("goal subtitle dot", goal_span),
         ("GG dot", ledger_span),
         ("stats dot1", stats_span1),
