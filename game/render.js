@@ -1495,7 +1495,14 @@ function drawCards(ctx, state) {
     ctx.fillStyle = "rgba(8,18,34,0.55)";
     ctx.fillRect(0, 0, 1280, 720);
     ctx.fillStyle = "rgba(8,18,34,0.97)";
-    roundRect(ctx, 130, 64, 1020, 600, 18);
+    // Card shifted up 18px and extended 30px taller (bottom
+    // 664 -> 676) with the whole stack: the REMATCH glyph
+    // bottoms sat ~3px above the card border at 1280 and
+    // read clipped at 256. Stack up 18 + bottom +12 gives
+    // ~32px of clear air under REMATCH at 1280 (~7px at 256).
+    // 18px is exactly 4 rows at 256, so glyph raster phase
+    // (and every ink measurement) is preserved.
+    roundRect(ctx, 130, 46, 1020, 630, 18);
     ctx.fill();
     ctx.strokeStyle = COLORS.accent;
     ctx.lineWidth = 3;
@@ -1507,12 +1514,12 @@ function drawCards(ctx, state) {
     // GOAL lines sat at 4-5px of ink, below the glance floor.
     ctx.fillStyle = COLORS.text;
     ctx.font = "900 50px Arial, sans-serif";
-    ctx.fillText("FULL TIME", 640, 100);
+    ctx.fillText("FULL TIME", 640, 82);
     ctx.fillStyle = COLORS.accent;
     ctx.font = "900 50px Arial, sans-serif";
-    ctx.fillText(state.golden ? "GOLDEN GOAL" : "DECIDED IN REGULATION", 640, 146);
+    ctx.fillText(state.golden ? "GOLDEN GOAL" : "DECIDED IN REGULATION", 640, 128);
     ctx.font = "900 50px Arial, sans-serif";
-    ctx.fillText(winner + " WINS " + state.score[0] + "–" + state.score[1], 640, 192);
+    ctx.fillText(winner + " WINS " + state.score[0] + "–" + state.score[1], 640, 174);
     // Route pills side by side: the fork tally at a glance. POWER
     // takes the heat tint so the routes separate by hue as well.
     const routeCounts = {};
@@ -1524,14 +1531,14 @@ function drawCards(ctx, state) {
     routes.forEach((route, i) => {
       const x = 150 + i * (pillW + pillGap);
       ctx.fillStyle = route === "POWER SHOT" ? COLORS.power : COLORS.accent;
-      roundRect(ctx, x, 216, pillW, 88, 16);
+      roundRect(ctx, x, 198, pillW, 88, 16);
       ctx.fill();
       ctx.strokeStyle = COLORS.outline;
       ctx.lineWidth = 4;
       ctx.stroke();
       ctx.fillStyle = COLORS.outline;
       ctx.font = "900 70px Arial, sans-serif";
-      ctx.fillText(shortRoute[route] + " ×" + routeCounts[route], x + pillW / 2, 262);
+      ctx.fillText(shortRoute[route] + " ×" + routeCounts[route], x + pillW / 2, 244);
     });
     // Named-scorer ledger, two columns (one per team) so every
     // scorer carries shirt number, roster name and a colon-free
@@ -1547,8 +1554,8 @@ function drawCards(ctx, state) {
     const teamScorers = (team) => state.scorers.filter((s) => s.team === team && !s.golden);
     const scorerLine = (s) => "#" + s.number + " " + s.name + " (" + s.stamp + "s)";
     const colX = [395, 885];
-    const headerY = 342;
-    const firstLineY = 388;
+    const headerY = 324;
+    const firstLineY = 370;
     const linePitch = 46;
     const maxLines = Math.max(1, teamScorers(0).length, teamScorers(1).length);
     const ggY = firstLineY + maxLines * linePitch + 18;
