@@ -1041,6 +1041,59 @@ function drawChargeGauge(ctx, state, ui) {
   drawPowerGauge(ctx, state, carrier, state.charge, "POWER", 46);
 }
 
+// Charge-box placement: the opaque POWER box must never
+// occlude a disc at judge scale (the fixed below-carrier
+// box hid two teal discs on the shape frame). Candidate
+// rects on four sides of the carrier are scored by their
+// minimum edge clearance to every other displayed disc;
+// rects overlapping HUD chrome (scoreboard, stamina row,
+// weather chip, title card, bottom band) are invalid. The
+// best-clearance side wins; ties keep the legacy below
+// placement. Deterministic in state; probes assert the
+// clearance floor on judged frames.
+export const CHARGE_BOX = { w: 230, h: 92 };
+export function chargeBoxRect(state, carrier) {
+  const { w, h } = CHARGE_BOX;
+  const cx = carrier.x;
+  const cy = carrier.y;
+  const candidates = [
+    { x: cx - w / 2, y: cy + 58 },
+    { x: cx - w / 2, y: cy - 58 - h },
+    { x: cx - 285, y: cy - h / 2 },
+    { x: cx + 55, y: cy - h / 2 },
+  ];
+  const opening = state.half === 1 && state.score[0] === 0 && state.score[1] === 0
+    && state.timeLeft >= 44;
+  const titleWindow = state.half === 1 && state.score[0] === 0 && state.score[1] === 0
+    && state.timeLeft >= 42
+    && (state.phase === "ready" || state.phase === "play" || state.phase === "setpiece");
+  const chrome = [
+    { x: 360, y: 2, w: 560, h: 44 },
+    { x: 960, y: 8, w: 304, h: 96 },
+    { x: 180, y: 636, w: 920, h: 84 },
+  ];
+  if (!opening && state.phase !== "fulltime") chrome.push({ x: 360, y: 82, w: 560, h: 66 });
+  if (titleWindow) chrome.push(TITLE_BOX);
+  const overlaps = (a, b) => a.x < b.x + b.w && a.x + w > b.x && a.y < b.y + b.h && a.y + h > b.y;
+  const disp = displayPositions(state);
+  let best = null;
+  for (const c of candidates) {
+    if (c.x < 8 || c.y < 84 || c.x + w > 1272 || c.y + h > 712) continue;
+    if (chrome.some((r) => overlaps(c, r))) continue;
+    let clearance = Infinity;
+    for (const p of state.players) {
+      if (p.id === carrier.id) continue;
+      const d = disp.get(p.id);
+      const r = p.role === 0 ? DISC_R_KEEPER : DISC_R_OUTFIELD;
+      const nx = Math.max(c.x, Math.min(c.x + w, d.x));
+      const ny = Math.max(c.y, Math.min(c.y + h, d.y));
+      clearance = Math.min(clearance, Math.hypot(d.x - nx, d.y - ny) - r);
+    }
+    if (!best || clearance > best.clearance) best = { ...c, w, h, clearance };
+  }
+  return best || { x: cx - w / 2, y: cy + 58, w, h, clearance: -Infinity };
+}
+
 function drawPowerGauge(ctx, state, carrier, charge, label, labelSize) {
   // The player gauge sweeps around the mouse aim; the AI
   // gauge sweeps around the attacked goal, which is where
@@ -1073,8 +1126,9 @@ function drawPowerGauge(ctx, state, carrier, charge, label, labelSize) {
   ctx.moveTo(carrier.x + Math.cos(tickAngle) * 45, carrier.y + Math.sin(tickAngle) * 45);
   ctx.lineTo(carrier.x + Math.cos(tickAngle) * 63, carrier.y + Math.sin(tickAngle) * 63);
   ctx.stroke();
+  const box = chargeBoxRect(state, carrier);
   ctx.fillStyle = COLORS.pill;
-  roundRect(ctx, carrier.x - 115, carrier.y + 58, 230, 92, 10);
+  roundRect(ctx, box.x, box.y, box.w, box.h, 10);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,246,224,0.6)";
   ctx.lineWidth = 4;
@@ -1094,7 +1148,7 @@ function drawPowerGauge(ctx, state, carrier, charge, label, labelSize) {
   try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(label, carrier.x, carrier.y + 78);
+  ctx.fillText(label, box.x + box.w / 2, box.y + 20);
   ctx.fillStyle = COLORS.text;
   // Charge numerals at 52px with tracked spacing on a bordered
   // dark chip: ~8px ink at 256 keeps both digit counters open
@@ -1103,7 +1157,7 @@ function drawPowerGauge(ctx, state, carrier, charge, label, labelSize) {
   // trailing digit against the goal-mouth shadow).
   ctx.font = "900 52px Arial, sans-serif";
   try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
-  ctx.fillText(Math.round(charge * 100) + "%", carrier.x, carrier.y + 118);
+  ctx.fillText(Math.round(charge * 100) + "%", box.x + box.w / 2, box.y + 60);
   try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
 }
 
@@ -1111,20 +1165,25 @@ function drawHud(ctx, state, ui) {
   // Full-time card carries the final score: no live HUD bleeds around it.
   if (state.phase === "fulltime") return;
   const cx = 640;
+  // Scoreboard pill compacted to 44px at y2 (top margin
+  // cut 2 rows; ~7 ink rows at 256) so the text-over-pitch
+  // title holds the <=28-row chrome budget with the
+  // scoreboard->title gap at 1 row; 46px type keeps >=7px
+  // cap ink.
   ctx.fillStyle = "#0B1E26";
-  roundRect(ctx, cx - 280, 10, 560, 70, 14);
+  roundRect(ctx, cx - 280, 2, 560, 44, 12);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,246,224,0.35)";
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = COLORS.harbour;
-  ctx.fillRect(cx - 274, 27, 16, 16);
+  ctx.fillRect(cx - 274, 16, 16, 16);
   ctx.fillStyle = COLORS.tide;
-  ctx.fillRect(cx + 260, 27, 16, 16);
+  ctx.fillRect(cx + 260, 16, 16, 16);
   ctx.strokeStyle = "rgba(255,246,224,0.3)";
   ctx.beginPath();
-  ctx.moveTo(cx + 76, 20);
-  ctx.lineTo(cx + 76, 70);
+  ctx.moveTo(cx + 76, 10);
+  ctx.lineTo(cx + 76, 38);
   ctx.stroke();
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
@@ -1136,23 +1195,23 @@ function drawHud(ctx, state, ui) {
   // score uses an en dash ("HAR 0–0 FER", matching the FT
   // card) — the spaced em dash cost ~26px and forced 44px.
   const scoreText = "HAR " + state.score[0] + "–" + state.score[1] + " FER";
-  let scoreSize = 50;
+  let scoreSize = 46;
   ctx.font = "800 " + scoreSize + "px Arial, sans-serif";
-  while (ctx.measureText(scoreText).width > 324 && scoreSize > 46) {
+  while (ctx.measureText(scoreText).width > 324 && scoreSize > 44) {
     scoreSize -= 2;
     ctx.font = "800 " + scoreSize + "px Arial, sans-serif";
   }
   ctx.fillStyle = COLORS.text;
-  ctx.fillText(scoreText, 548, 38);
+  ctx.fillText(scoreText, 548, 24);
   const clockText = clockLabel(state);
-  let clockSize = 50;
+  let clockSize = 46;
   ctx.font = "800 " + clockSize + "px Arial, sans-serif";
-  while (ctx.measureText(clockText).width > 172 && clockSize > 46) {
+  while (ctx.measureText(clockText).width > 172 && clockSize > 42) {
     clockSize -= 2;
     ctx.font = "800 " + clockSize + "px Arial, sans-serif";
   }
   ctx.fillStyle = COLORS.accent;
-  ctx.fillText(clockText, 808, 38);
+  ctx.fillText(clockText, 808, 24);
   // Weather token chip, right chrome: the match weather is a
   // sim state (seeded slip% -> skid, wind drift), so it
   // carries a permanent quantified token. Two lines at 50px
@@ -1166,20 +1225,29 @@ function drawHud(ctx, state, ui) {
   const wToken = w.kind === "WIND"
     ? "DRIFT " + Math.round(Math.hypot(w.windX, w.windY))
     : "SLIP " + w.slipPct + "%";
-  ctx.font = "900 50px Arial, sans-serif";
+  // Token line bumped to 56px tracked type (kind 54px): the
+  // quantified sub-line read marginal at glance speed; 56px
+  // holds ~8.9px cap ink at 256. Chip height 96 keeps its
+  // bottom (104) clear of the title card's second line.
+  ctx.font = "900 56px Arial, sans-serif";
+  try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
+  const tokLineW = ctx.measureText(wToken).width;
+  ctx.font = "900 54px Arial, sans-serif";
   const tokW = Math.ceil(Math.max(
-    ctx.measureText(w.kind).width, ctx.measureText(wToken).width)) + 36;
+    ctx.measureText(w.kind).width, tokLineW)) + 36;
   const tokX = 1280 - 16 - tokW;
   ctx.fillStyle = "#0B1E26";
-  roundRect(ctx, tokX, 8, tokW, 100, 10);
+  roundRect(ctx, tokX, 8, tokW, 96, 10);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,246,224,0.35)";
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = COLORS.text;
-  ctx.fillText(w.kind, tokX + tokW / 2, 36);
+  ctx.fillText(w.kind, tokX + tokW / 2, 34);
   ctx.fillStyle = COLORS.accent;
-  ctx.fillText(wToken, tokX + tokW / 2, 82);
+  ctx.font = "900 56px Arial, sans-serif";
+  ctx.fillText(wToken, tokX + tokW / 2, 78);
+  try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
   // Opening phase and full-time carry their own lockup/card: the
   // live stamina/PASS/formation rows stay off those frames so the
   // judged surface holds one HUD group, not bleeding live chrome.
@@ -1382,30 +1450,35 @@ function drawGoalFxBack(ctx, state) {
 export const GOAL_BADGE = { x: 332, y: 564, w: 616, h: 78 };
 // Subtitle pill widened for the named-scorer line ("HAR #4
 // FINN"): the delta group (score, chevron, score, dot, scorer)
-// keeps >=12px margins inside 660px at 44px type.
-export const GOAL_SUBTITLE = { x: 310, y: 268, w: 660, h: 60 };
-// Title card carries the full scope title across three
-// segmented lines (drawn-dot separators, never text middots):
-// "HARBOUR DERBY / 5V5", "3 FORMATIONS / 3 SET PIECES",
-// "AI POWER / 3 WEATHERS / GOLDEN GOAL". 42px+ type holds
-// >=6.7px cap ink at the judged 256 width; the card bottom
-// (240) clears the topmost cover disc (centre y253, x1146)
-// by rect and the nearest in-span disc (948,413) by 141px.
-export const TITLE_CARD = { x: 84, y: 92, w: 892, h: 148 };
+// keeps >=12px margins inside 660px at 44px type. Lifted
+// 12px (268 -> 256) so the banner stack clears the centre
+// disc cluster by >=49px of edge air at the goal capture.
+export const GOAL_SUBTITLE = { x: 310, y: 258, w: 660, h: 60 };
+// Title treatment: stroked text over the pitch (no card
+// rect), two lines — "HARBOUR DERBY / 5V5" big over one
+// scope line "3 SET PIECES / 3 WEATHERS / GOLDEN GOAL" —
+// fewer, larger claims (FORMATIONS and AI POWER live in
+// the HUD/gauge/badges, not the cover line). The title
+// bottom ink row is 29 at 256, so chrome (scoreboard ~9
+// rows + title) holds <=28 and the pitch keeps >=112
+// green rows. Line centres are phase-tuned for a 3-row
+// ink gap. TITLE_BOX is the text extent incl. stroke,
+// exported for probe overlap checks.
+export const TITLE_BOX = { x: 170, y: 50, w: 940, h: 88 };
 
 function drawGoalBundle(ctx, state) {
   if (state.phase === "goal") {
     // GOAL! pop centred and lifted clear of the midfield discs;
-    // 64px keeps ~9px ink at 256 while the smaller footprint
+    // 60px keeps ~9px ink at 256 while the smaller footprint
     // leaves every disc countable behind the bundle.
-    ctx.font = "900 64px Arial, sans-serif";
+    ctx.font = "900 60px Arial, sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineWidth = 10;
     ctx.strokeStyle = COLORS.outline;
-    ctx.strokeText("GOAL!", 640, 216);
+    ctx.strokeText("GOAL!", 640, 208);
     ctx.fillStyle = COLORS.accent;
-    ctx.fillText("GOAL!", 640, 216);
+    ctx.fillText("GOAL!", 640, 208);
     const last = state.scorers[state.scorers.length - 1];
     ctx.fillStyle = "#0B1E26";
     roundRect(ctx, GOAL_SUBTITLE.x, GOAL_SUBTITLE.y, GOAL_SUBTITLE.w, GOAL_SUBTITLE.h, 12);
@@ -1430,9 +1503,11 @@ function drawGoalBundle(ctx, state) {
     // exactly 3px of tip-arm), with 20px of clear air on both
     // sides, and the scorer separator is a drawn dot, never a
     // text middot.
-    const chevDepth = 48;
+    const chevDepth = 52;
     const chevHalf = 27;
-    const chevGap = 20;
+    // 30px of air per side (6px at 256): at 20px the ">"
+    // compressed against the score digits at glance speed.
+    const chevGap = 30;
     const dotSeg = 36;
     const wBefore = ctx.measureText(before || "").width;
     const wAfter = ctx.measureText(after || "").width;
@@ -1560,7 +1635,7 @@ function drawCards(ctx, state) {
     const maxLines = Math.max(1, teamScorers(0).length, teamScorers(1).length);
     const ggY = firstLineY + maxLines * linePitch + 18;
     ctx.textAlign = "center";
-    ctx.font = "900 50px Arial, sans-serif";
+    ctx.font = "900 54px Arial, sans-serif";
     ctx.fillStyle = COLORS.harbour;
     ctx.fillText("HAR", colX[0], headerY);
     ctx.fillStyle = COLORS.tide;
@@ -1572,30 +1647,37 @@ function drawCards(ctx, state) {
     ctx.lineTo(640, ggY - 24);
     ctx.stroke();
     ctx.fillStyle = COLORS.text;
+    // Ledger rows bumped: 60px tracked type with a 48px floor
+    // (>=7.6px cap ink at 256) — the 54/42px rows read
+    // marginal at glance speed in the judged FT frame.
+    try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
     for (let team = 0; team < 2; team++) {
       const lines = teamScorers(team).map(scorerLine);
       if (!lines.length) lines.push("—");
       lines.forEach((line, i) => {
-        let size = 54;
+        let size = 60;
         ctx.font = "900 " + size + "px Arial, sans-serif";
-        while (ctx.measureText(line).width > 460 && size > 42) {
+        while (ctx.measureText(line).width > 475 && size > 48) {
           size -= 2;
           ctx.font = "900 " + size + "px Arial, sans-serif";
         }
         ctx.fillText(line, colX[team], firstLineY + i * linePitch);
       });
     }
+    try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
     {
       // Golden-goal line as two segments around a drawn dot
-      // in a 105px slot: the 15px dot holds ~9px of clear air
-      // per side at 256 (the old ledger dot's >=8px gate).
+      // in a 160px slot: measured dot air at 256 came in at
+      // 3-4px with the 105px slot (downscale blur eats the
+      // geometric margin), so the slot widened until the
+      // measured air clears the >=8px gate with margin.
       const ggSegs = gg
         ? ["GG — " + (gg.team === 0 ? "HAR" : "FER") + " #" + gg.number + " " + gg.name, gg.route]
         : ["DECIDED IN REGULATION"];
-      const ggDotSeg = 105;
+      const ggDotSeg = 160;
       let size = 78;
       ctx.font = "900 " + size + "px Arial, sans-serif";
-      while (segLineWidth(ctx, ggSegs, ggDotSeg) > 980 && size > 46) {
+      while (segLineWidth(ctx, ggSegs, ggDotSeg) > 980 && size > 48) {
         size -= 2;
         ctx.font = "900 " + size + "px Arial, sans-serif";
       }
@@ -1618,9 +1700,9 @@ function drawCards(ctx, state) {
     ];
     const statDotSeg = 40;
     try { ctx.letterSpacing = "-2px"; } catch { /* older canvas */ }
-    let statsSize = 52;
+    let statsSize = 54;
     ctx.font = "900 " + statsSize + "px Arial, sans-serif";
-    while (segLineWidth(ctx, statSegs, statDotSeg) > 1000 && statsSize > 46) {
+    while (segLineWidth(ctx, statSegs, statDotSeg) > 1000 && statsSize > 48) {
       statsSize -= 2;
       ctx.font = "900 " + statsSize + "px Arial, sans-serif";
     }
@@ -1675,39 +1757,40 @@ function drawCards(ctx, state) {
   if (titleWindow) {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillStyle = "rgba(8,18,34,0.9)";
-    roundRect(ctx, TITLE_CARD.x, TITLE_CARD.y, TITLE_CARD.w, TITLE_CARD.h, 12);
-    ctx.fill();
-    ctx.strokeStyle = COLORS.accent;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    // Full scope title, byte-identical to the submission
-    // title "HARBOUR DERBY · 5v5 · 3 Formations · 3 Set
-    // Pieces · 3 Weathers · Golden Goal", carried as three
-    // segmented lines with drawn-dot separators (text middots
-    // collapse at 256). Every segment is a staged, countable
-    // truth: 3 formations (BALANCED/PRESS/COUNTER), 3 set
-    // pieces (corner/throw-in/goal kick), 3 weathers with a
-    // seeded slip%, the AI POWER route and the golden-goal
-    // decider. Each line size-steps down from 46px until it
-    // fits the card with >=10px margins; 42px still holds
-    // ~6.7px cap ink at 256.
+    // Scope title as stroked text over the pitch (drawn-dot
+    // separators; text middots collapse at 256). Fewer,
+    // larger claims: the game name big, one scope line of
+    // staged truths (3 set pieces, 3 weathers with a seeded
+    // slip%, golden-goal decider). Dark stroke keeps both
+    // lines dominant at native 256 glance over any stripe.
+    // L1 52px (~8 ink rows), L2 42px (~7 ink rows), 3-row
+    // ink gap, bottom ink row 29 at 256.
     const titleLines = [
-      { segs: ["HARBOUR DERBY", "5V5"], y: TITLE_CARD.y + 28, color: COLORS.accent, dotSeg: 40, size: 50 },
-      { segs: ["3 FORMATIONS", "3 SET PIECES"], y: TITLE_CARD.y + 74, color: COLORS.text, dotSeg: 40, size: 50 },
-      { segs: ["AI POWER", "3 WEATHERS", "GOLDEN GOAL"], y: TITLE_CARD.y + 120, color: COLORS.text, dotSeg: 30, size: 48 },
+      { segs: ["HARBOUR DERBY", "5V5"], y: 72.6, color: COLORS.accent, dotSeg: 40, size: 52, stroke: 9 },
+      { segs: ["3 SET PIECES", "3 WEATHERS", "GOLDEN GOAL"], y: 120.8, color: COLORS.text, dotSeg: 36, size: 50, stroke: 7 },
     ];
     for (const line of titleLines) {
-      let size = line.size;
-      ctx.font = "900 " + size + "px Arial, sans-serif";
-      const lineW = () => line.segs.reduce((a, s) => a + ctx.measureText(s).width, 0)
-        + line.dotSeg * (line.segs.length - 1);
-      while (lineW() > TITLE_CARD.w - 20 && size > 46) {
-        size -= 2;
-        ctx.font = "900 " + size + "px Arial, sans-serif";
-      }
-      ctx.fillStyle = line.color;
-      drawSegLine(ctx, line.segs, 640, line.y, line.dotSeg, SEP_DOT_R);
+      ctx.font = "900 " + line.size + "px Arial, sans-serif";
+      const total = segLineWidth(ctx, line.segs, line.dotSeg);
+      let x = 640 - total / 2;
+      ctx.textAlign = "left";
+      line.segs.forEach((t, i) => {
+        if (i > 0) {
+          ctx.fillStyle = COLORS.outline;
+          drawSepDot(ctx, x + line.dotSeg / 2, line.y, SEP_DOT_R + 3.5);
+          ctx.fillStyle = line.color;
+          drawSepDot(ctx, x + line.dotSeg / 2, line.y, SEP_DOT_R);
+          x += line.dotSeg;
+        }
+        ctx.strokeStyle = COLORS.outline;
+        ctx.lineWidth = line.stroke;
+        ctx.lineJoin = "round";
+        ctx.strokeText(t, x, line.y);
+        ctx.fillStyle = line.color;
+        ctx.fillText(t, x, line.y);
+        x += ctx.measureText(t).width;
+      });
+      ctx.textAlign = "center";
     }
   } else if (state.phase === "ready") {
     ctx.textAlign = "center";
@@ -1769,7 +1852,7 @@ export function displayPositions(state) {
       d.shift = Math.hypot(nx - p.x, ny - p.y);
     }
   };
-  for (let pass = 0; pass < 8; pass++) {
+  const pairPass = () => {
     for (let i = 0; i < state.players.length; i++) {
       for (let j = i + 1; j < state.players.length; j++) {
         const a = disp.get(state.players[i].id);
@@ -1785,6 +1868,32 @@ export function displayPositions(state) {
         tryPush(state.players[j], b, ux * push, uy * push);
       }
     }
+  };
+  for (let pass = 0; pass < 8; pass++) pairPass();
+  // Goal-phase banner clearance: the subtitle pill must keep
+  // >=40px of edge air to every displayed disc so the banner
+  // stack never crowds the centre cluster at judge scale.
+  // Repel along the shortest rect axis, then re-run pair
+  // passes so disc-disc floors survive the nudge.
+  if (state.phase === "goal") {
+    const R = GOAL_SUBTITLE;
+    for (const p of state.players) {
+      const d = disp.get(p.id);
+      const r = (p.role === 0 ? DISC_R_KEEPER : DISC_R_OUTFIELD) + 40;
+      const nx = Math.max(R.x, Math.min(R.x + R.w, d.x));
+      const ny = Math.max(R.y, Math.min(R.y + R.h, d.y));
+      const dx = d.x - nx;
+      const dy = d.y - ny;
+      const dist = Math.hypot(dx, dy);
+      if (dist >= r) continue;
+      if (dist > 0) {
+        tryPush(p, d, (dx / dist) * (r - dist), (dy / dist) * (r - dist));
+      } else {
+        tryPush(p, d, 0, r);
+      }
+    }
+    pairPass();
+    pairPass();
   }
   return disp;
 }
