@@ -79,7 +79,7 @@ PASS [P7] shape: charge in 0.58-0.82 power-bar window — charge=0.59
 PASS [P7] goal: GOAL! pop + chevron '1-1 > 2-1 - scorer' subtitle + badge, zero banner/disc overlap, no orphan bar — GOAL! | HAR #4 FINN | PLACED FINISH chevWing@1280=27px chevDepth=52px chevInk@256=13.0px goalDot=true bannerDiscOverlap=0 orphanBar=false
 PASS [P7] goal: confetti burst drawn with net mouths clipped + crowd surge state — confettiDrawn=14 netClipped=14 crowd=surge
 PASS [P7] goal: risen ball height + keeper dive present — height=0.77 dive=0.33
-PASS [P7] fulltime: 3-2 title + decider/winner subtitle + team ledger rows + GG callout + FINISH row tally + rematch — HAR #9 KAI 43s · #4 FINN 22s | FER #8 BRYN 55s · #4 ORLA 17s | GG HAR #7 OTTO · POWER SHOT finish=PLACED×3/POWER×2 rematchInk=7.3
+PASS [P7] fulltime: 3-2 title + decider/winner subtitle + team ledger rows + GG callout + FINISH row tally + rematch — HAR #9 KAI 43s · #4 FINN 22s | FER #8 BRYN 55s · #4 ORLA 17s | GG HAR #7 OTTO · POWER SHOT finish=PLACED×3/POWER×2 rematchInk=9.5
 PASS [P7] fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed — expected=HAR #9 KAI 43s · #4 FINN 22s | FER #8 BRYN 55s · #4 ORLA 17s | GG HAR #7 OTTO · POWER SHOT
 PASS [P7] fulltime: stats chips from sim state (numerals >=8px ink, labels >=8px ink, no POSS) + MOTM is the recomputed top scorer — SHOTS 7–9 | SAVES 7–4 | CORNERS 3–2 | MOTM HAR #4 FINN — 1 GOAL
 PASS [P7] fulltime: every row >=8px cap ink @256 + mean char width >=4px @256 (B2'''' glance gates) — ink=8.9,8.9,8.9,8.9,9.5,9.9 charW=6.2,6.2,6.2,6.2,6.6,6.8
@@ -119,7 +119,7 @@ PASS [P9] cover apron free of route telemetry text — coverTexts=19
 PASS [P9] weather reads on judged frames (capsule-band segment >=46px + rain streaks + wet-pitch puddles) — chipAll=true wxFont=48 wxInk@256=6.9 streakStrokes=1 puddles=107
 PASS [P9] goal subtitle ink >= 6px at 256 — font=48px ink@256=6.9px
 PASS [P9] FT stats chip numerals at >=8px ink @256 y-scale + MOTM at >=8px — statsFont=72 statsInk@256=11.5 motmFont=62
-PASS [P9] REMATCH ink >= 6.5px at 256 y-scale — font=46px ink@256=7.3px
+PASS [P9] REMATCH ink >= 6.5px at 256 y-scale — font=60px ink@256=9.5px
 PASS [P9] micro-glyphs drawn, not typed: scope segments >=41px (cap >=6.5px@256) + dot >=2.8px@256, chevron ink >=12px@256 (R3 buy-back), zero text middots/arrows on judged frames — subFont=50 subInk@256=8.0 subDot=true dotDia@256=3.0 chevInk@256=13.0 middotFree=true
 PASS [P9] shape: charge box clears all non-carrier discs by >=25px (10 countable) — box=(168,191) clearance=49.7px
 PASS [P9] goal: subtitle banner keeps >=40px edge air to every disc — minSubtitleClear=47.4px
@@ -150,7 +150,7 @@ PASS [P8] capture hash logged (cover) — tick=1156 hash=bd745640
 PASS [P8] capture hash logged (shape) — tick=7139 hash=43c8b323
 PASS [P8] capture hash logged (goal) — tick=7477 hash=f36092de
 PASS [P8] capture hash logged (fulltime) — tick=9854 hash=a6d4489e
-PASS [P8] main.ts double-run writes identical bytes — dossier=1240228B screenshots=4
+PASS [P8] main.ts double-run writes identical bytes — dossier=1494867B screenshots=4
 ----
 checks=153 failures=0
 ALL PROBES PASS

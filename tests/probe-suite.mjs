@@ -1263,8 +1263,13 @@ function probe9() {
       "coverTexts=" + coverTexts.length);
     const weatherAll = ["cover", "shape", "goal"].every((n) => {
       const tt = texts(frames[n]);
+      // Segment presence = RAIN text right of the weather
+      // divider + the divider stroke itself at x846 (the old
+      // 5% segment wash rect was dropped in FINALPREP8: it
+      // lifted segment interiors out of the probe's band
+      // tint box on committed-JPG paths).
       const chip = frames[n].ctx.calls.some((c) => c.m === "fillText" && c.text === "RAIN" && c.x >= 846)
-        && frames[n].ctx.calls.some((c) => c.m === "fillRect" && c.x === 846 && c.y === 1);
+        && frames[n].ctx.calls.some((c) => c.m === "moveTo" && c.x === 846 && c.y === 6);
       return tt.includes("RAIN") && tt.includes("SLIP " + frames[n].state.weather.slipPct + "%") && chip;
     });
     const wxCall = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "RAIN");
