@@ -897,7 +897,7 @@ function probe7() {
         && !!badge(powerBadge) && parseInt(badge(powerBadge).font.match(/(\d+)px/)[1], 10) >= 60
         && !!rematch && rematchInk256 >= 6,
       ledger.join(" | ") + " rematchInk256=" + rematchInk256.toFixed(1));
-    const stampText = (s) => "#" + s.number + " " + s.name + " (" + s.stamp + "s)";
+    const stampText = (s) => "#" + s.number + " " + s.name + " " + s.stamp + "s";
     const colLine = (team, i) => {
       const s = f.state.scorers.filter((x) => x.team === team && !x.golden)[i];
       return s ? stampText(s) : "—";

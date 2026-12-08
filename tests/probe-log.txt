@@ -57,7 +57,7 @@ PASS [P7] cover: tactic badge suppressed (title/goal/card frame) — none
 PASS [P7] shape: 10 player bodies drawn at sim positions — bodies=10
 PASS [P7] shape: 10 striped pitch bands span the pitch rect — bands=10
 PASS [P7] shape: both goal nets drawn at mouth height — nets=2
-PASS [P7] shape: every text draw carries font/align/fill state — texts=21
+PASS [P7] shape: every text draw carries font/align/fill state — texts=23
 PASS [P7] shape: tactic badge click segments laid out — BALANCED,PRESS,COUNTER
 PASS [P7] goal: 10 player bodies drawn at sim positions — bodies=10
 PASS [P7] goal: 10 striped pitch bands span the pitch rect — bands=10
@@ -79,10 +79,10 @@ PASS [P7] shape: charge in 0.58-0.82 power-bar window — charge=0.59
 PASS [P7] goal: GOAL! pop + chevron '1-1 > 2-1 - scorer' subtitle + badge, zero banner/disc overlap, no orphan bar — GOAL! | HAR #4 FINN | PLACED FINISH chevWing@1280=27px chevDepth=52px chevInk@256=13.0px goalDot=true bannerDiscOverlap=0 orphanBar=false
 PASS [P7] goal: confetti burst drawn with net mouths clipped + crowd surge state — confettiDrawn=14 netClipped=14 crowd=surge
 PASS [P7] goal: risen ball height + keeper dive present — height=0.77 dive=0.33
-PASS [P7] fulltime: GG banner + winner + named two-column ledger + route pills + rematch >=6px ink — HARFER | #9 KAI (1ST 43s)#8 BRYN (2ND 55s) | #4 FINN (2ND 22s)#4 ORLA (2ND 17s) | GG — HAR #7 OTTO · POWER SHOT rematchInk256=6.9
-PASS [P7] fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed — expected=HARFER | #9 KAI (1ST 43s)#8 BRYN (2ND 55s) | #4 FINN (2ND 22s)#4 ORLA (2ND 17s) | GG — HAR #7 OTTO · POWER SHOT
+PASS [P7] fulltime: GG banner + winner + named two-column ledger + route pills + rematch >=6px ink — HARFER | #9 KAI 1ST 43s#8 BRYN 2ND 55s | #4 FINN 2ND 22s#4 ORLA 2ND 17s | GG — HAR #7 OTTO · POWER SHOT rematchInk256=6.9
+PASS [P7] fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed — expected=HARFER | #9 KAI 1ST 43s#8 BRYN 2ND 55s | #4 FINN 2ND 22s#4 ORLA 2ND 17s | GG — HAR #7 OTTO · POWER SHOT
 PASS [P7] fulltime: one-line stats from sim state at 50px with drawn-dot separators (no POSS) + MOTM is the recomputed top scorer — SHOTS 7–9 · SAVES 7–4 · CORNERS 3–2 | MOTM HAR #4 FINN — 1 GOAL statsFont=54 statsCap256=8.6
-PASS [P7] fulltime: ledger rows >=6.5px cap ink @256 (named scorers, colon-free '49s' stamps) — ink=8.6,8.0,7.6,8.6
+PASS [P7] fulltime: ledger rows >=6.5px cap ink @256 (named scorers, colon-free '49s' stamps) — ink=8.6,8.9,8.9,8.6
 PASS [P7] fulltime: GG dot diameter >=2.8px@256 + >=8px clear air per side (muse2 gate) + no colon in stamps — dotDia@256=3.6 airL@256=14.2 airR@256=14.2
 PASS [P7] geometry: pitch is the dominant body (>=55% of frame) — area=75.5% player@256=12.8px ball@256=9.0px
 PASS [P7] contrast text vs pill >= 4.5:1 — 15.89:1
@@ -106,11 +106,11 @@ PASS [P9] cover ball >= 6px at 256 (paneled, gold-rimmed) — ballDiam@256=17.8p
 PASS [P9] floodlight cones drawn (corner wedges, luma checked in pixel probe) — cones=2
 PASS [P9] goal route badge ink >= 10px at 256 — font=72px ink@256=10.3px
 PASS [P9] FT route badges ink >= 10px at 256 (two route types displayed) — placedFont=70px powerFont=70px ink@256=10.0px
-PASS [P9] FT ledger: header + named scorer rows + GG line, scorer ink >=6.5px@256 — lines=4 font=50px ink@256=7.2px
+PASS [P9] FT ledger: header + named scorer rows + GG line, scorer ink >=6.5px@256 — lines=4 font=56px ink@256=8.0px
 PASS [P9] stamina HUD labelled: STAMINA >=42px, both % pills >=52px (ink >=7px@256), charge >=52px + POWER label >=42px, PASS >=42px, badge >=42px (R3 ink lifts; SS rows gate ink) — label=46 har=52 fer=52 charge=52 power=46 pass=50 badge=46
 PASS [P9] FER stamina drains live: 58-72 at shape (AI POWER windup cost), lower at goal (no frozen 100%) — shape=64.2 goal=63.1 ft=51.2
 PASS [P9] PASS badge rises across frames (suppressed x0 at kickoff, chain in play)
-PASS [P9] all HUD fonts >= 22px at 1280 across judged frames — min=46px (cover:HAR 0–0 FER)
+PASS [P9] all HUD fonts >= 22px at 1280 across judged frames — min=30px (shape:J)
 PASS [P9] goal frame: tactic HUD hidden behind GOAL bundle
 PASS [P9] charge gauge: curved arc >=10px, dark track + gold-orange sweep ratio 0.55-0.85, % >=42px (ink >=6px@256) — track=1 filledSegs=3 ratio=0.59 pct=59%
 PASS [P9] goal-frame ball 1.6-1.8x with detached shadow reads in net — ballR=50.9 height=0.77 nudge=0.0px
@@ -150,7 +150,7 @@ PASS [P8] capture hash logged (cover) — tick=1156 hash=bd745640
 PASS [P8] capture hash logged (shape) — tick=7139 hash=43c8b323
 PASS [P8] capture hash logged (goal) — tick=7477 hash=f36092de
 PASS [P8] capture hash logged (fulltime) — tick=9854 hash=a6d4489e
-PASS [P8] main.ts double-run writes identical bytes — dossier=1144596B screenshots=4
+PASS [P8] main.ts double-run writes identical bytes — dossier=1147635B screenshots=4
 ----
 checks=153 failures=0
 ALL PROBES PASS
