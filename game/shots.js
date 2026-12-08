@@ -529,45 +529,65 @@ export function runStaging(seed, stopAt, params) {
   const captures = {};
   const maxTicks = 60 * 60 * 6;
   let goalTick21 = -1;
+  let deliveryTick = -1;
+  let deliveryTaker = -1;
   for (let i = 0; i < maxTicks; i++) {
     const input = scriptInput(state, script);
+    const prevPhase = state.phase;
     step(state, input, TICK);
     if (!captures.cover) {
-      // Cover is the corner set piece: Harbour's taker on the arc,
-      // the box loaded with countable discs, the keeper set, rain
-      // over the harbour pitch, 0-0 in the opening window, and no
-      // disc under the title card.
-      const sp = state.setpiece;
-      let sameMin = Infinity;
-      let bannerOverlap = 0;
-      for (let i = 0; i < state.players.length; i++) {
-        for (let j = i + 1; j < state.players.length; j++) {
-          const a = state.players[i];
-          const b = state.players[j];
-          if (a.team === b.team) sameMin = Math.min(sameMin, dist(a.x, a.y, b.x, b.y));
+      // Cover is the corner delivery in flight: the taker has
+      // struck the ball off the arc, it hangs over the loaded
+      // box with its trail behind it, and the keeper and his
+      // defender converge under it — live action, 0-0 in the
+      // opening window, 10 countable discs, no disc under the
+      // title card. (The paused set-piece setup read as a
+      // static card at judge scale; the flight is the cover.)
+      const b = state.ball;
+      if (deliveryTick < 0 && prevPhase === "setpiece" && state.phase === "play"
+        && b.passFrom !== null && b.passTarget === 4) {
+        deliveryTick = state.tick;
+        deliveryTaker = b.passFrom;
+      }
+      if (deliveryTick > 0) {
+        let sameMin = Infinity;
+        let crossMin = Infinity;
+        let bannerOverlap = 0;
+        for (let i = 0; i < state.players.length; i++) {
+          for (let j = i + 1; j < state.players.length; j++) {
+            const a = state.players[i];
+            const c = state.players[j];
+            const d = dist(a.x, a.y, c.x, c.y);
+            if (a.team === c.team) sameMin = Math.min(sameMin, d);
+            else crossMin = Math.min(crossMin, d);
+          }
         }
-      }
-      for (const p of state.players) {
-        const r = (p.role === 0 ? 31 : 27) + 5;
-        const nx = Math.max(390, Math.min(890, p.x));
-        const ny = Math.max(86, Math.min(152, p.y));
-        if (dist(p.x, p.y, nx, ny) < r) bannerOverlap += 1;
-      }
-      const taker = sp ? state.players[sp.takerId] : null;
-      const nine = state.players[4];
-      const ok = state.phase === "setpiece"
-        && sp && sp.kind === "corner" && sp.team === 0
-        && state.half === 1
-        && state.score[0] === 0 && state.score[1] === 0
-        && state.timeLeft >= 42
-        && sp.timer <= 0.62 && sp.timer >= 0.2
-        && taker && dist(taker.x, taker.y, sp.x, sp.y) < 70
-        && dist(nine.x, nine.y, 1200 - 115, 401 - 164) < 60
-        && sameMin >= 74
-        && bannerOverlap === 0;
-      if (ok) {
-        captures.cover = captureInfo(state);
-        if (stopAt === "cover") return { state, captures };
+        for (const p of state.players) {
+          const r = (p.role === 0 ? 28 : 24) + 5;
+          const nx = Math.max(340, Math.min(940, p.x));
+          const ny = Math.max(84, Math.min(162, p.y));
+          if (dist(p.x, p.y, nx, ny) < r) bannerOverlap += 1;
+        }
+        const travelled = dist(b.x, b.y, b.passOx, b.passOy);
+        const lineClear = Math.min(
+          b.x - state.pitch.x, state.pitch.x + state.pitch.w - b.x,
+          b.y - state.pitch.y, state.pitch.y + state.pitch.h - b.y
+        );
+        const ok = state.phase === "play"
+          && b.owner === null && b.passFrom === deliveryTaker
+          && b.height >= 0.4
+          && state.half === 1
+          && state.score[0] === 0 && state.score[1] === 0
+          && state.timeLeft >= 42
+          && travelled >= 84
+          && lineClear >= 34
+          && sameMin >= 62
+          && crossMin >= 68
+          && bannerOverlap === 0;
+        if (ok) {
+          captures.cover = captureInfo(state);
+          if (stopAt === "cover") return { state, captures };
+        }
       }
     }
     if (captures.cover && !captures.shape) {
