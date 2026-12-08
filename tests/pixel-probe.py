@@ -603,10 +603,15 @@ def main():
     # Goal: 10 countable discs behind the GOAL bundle. Same
     # component method as the cover (dilate, fragment merge by
     # centre distance), with hue-widened kit masks: downscale
-    # overshoot pushes tide green past the cover box. Rendered
-    # discs sit >=15px apart centre-to-centre, so confetti
-    # fragments cannot bridge cores; isolated confetti groups
-    # fail the disc-shape filter on area.
+    # overshoot pushes tide green past the cover box. Fragment
+    # floor matches the cover counter (len>=3, raw>=3) so the
+    # celebration confetti surfaces as a fragment instead of
+    # hiding behind thresholds; confetti pieces spawn around
+    # the ball, so groups centred inside a ball-anchored
+    # exclusion zone are confetti, not discs (muse2 counted
+    # the piece at ~(12,66) as an 11th disc). The zone is
+    # guarded: an excluded group with disc-core stats fails
+    # the probe, so the exclusion can never eat a real disc.
     def is_amber_g(px):
         return px[0] >= 175 and 110 <= px[1] <= 205 and px[2] <= 115 and px[0] > px[1] + 40
 
@@ -618,8 +623,8 @@ def main():
     gmask2 = [[any(graw[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2)) for xx in range(max(0, x - 1), min(w, x + 2)))
                for x in range(w)] for y in range(h)]
     gfrags = [c for c in components(gmask2, w, h)
-              if len(c) >= 10
-              and sum(1 for p in c if graw[p[1]][p[0]]) >= 5
+              if len(c) >= 3
+              and sum(1 for p in c if graw[p[1]][p[0]]) >= 3
               and 6 <= sum(p[0] for p in c) / len(c) <= 250
               and 50 <= sum(p[1] for p in c) / len(c) <= 130]
     gparent = list(range(len(gfrags)))
@@ -653,8 +658,50 @@ def main():
                 and 6 <= sum(p[0] for p in c) / len(c) <= 250
                 and 50 <= sum(p[1] for p in c) / len(c) <= 130)
 
-    gcenters = [(round(sum(p[0] for p in c) / len(c)), round(sum(p[1] for p in c) / len(c)))
-                for c in ggroups.values() if disc_like(c)]
+    # Ball anchor: densest 7x7 white window in the scoring
+    # mouth band (ball rests in the net at the goal capture;
+    # net mesh alone never packs 7x7 white). Exclusion zone
+    # radius 16px: the confetti cluster centroid sits ~11px
+    # from the ball, the nearest real disc ~32px.
+    def is_white_g(px):
+        return all(v > 235 for v in px)
+
+    ball_best = (0, 0, 0)
+    for by in range(50, 120):
+        for bx in range(0, 40):
+            n = sum(1 for y in range(by - 3, by + 4) for x in range(bx - 3, bx + 4)
+                    if 0 <= x < w and 0 <= y < h and is_white_g(goal.getpixel((x, y))))
+            if n > ball_best[0]:
+                ball_best = (n, bx, by)
+    ball_c = (ball_best[1], ball_best[2])
+    EXCL_R = 16
+
+    def disc_core(c):
+        # A real disc core: dense raw kit pixels in a
+        # near-square, well-filled bbox. Confetti groups
+        # (raw<=~5, bbox<=5px) never qualify.
+        bw = max(p[0] for p in c) - min(p[0] for p in c) + 1
+        bh = max(p[1] for p in c) - min(p[1] for p in c) + 1
+        raw = sum(1 for p in c if graw[p[1]][p[0]])
+        return raw >= 25 and min(bw, bh) >= 9 and len(c) / (bw * bh) >= 0.65
+
+    gcenters = []
+    gexcluded = []
+    gcore_in_zone = []
+    for c in ggroups.values():
+        cx = sum(p[0] for p in c) / len(c)
+        cy = sum(p[1] for p in c) / len(c)
+        if (cx - ball_c[0]) ** 2 + (cy - ball_c[1]) ** 2 <= EXCL_R ** 2:
+            gexcluded.append((round(cx, 1), round(cy, 1), len(c),
+                              sum(1 for p in c if graw[p[1]][p[0]])))
+            if disc_core(c):
+                gcore_in_zone.append((round(cx, 1), round(cy, 1)))
+        elif disc_like(c):
+            gcenters.append((round(cx), round(cy)))
+    gcenters.sort()
+    check("goal confetti exclusion: ball zone holds no disc-core group",
+          ball_best[0] >= 20 and len(gcore_in_zone) == 0,
+          f"ball={ball_c} white7x7={ball_best[0]} exclR={EXCL_R}px excluded={gexcluded} discCoreInZone={gcore_in_zone}")
     check("goal 10 countable discs at 256 (bundle occludes none)",
           len(gcenters) == 10,
           f"discs={len(gcenters)} centers={gcenters}")
