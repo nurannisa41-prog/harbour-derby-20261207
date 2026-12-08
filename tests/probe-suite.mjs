@@ -732,14 +732,15 @@ function probe7() {
     const cornerCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "CORNER");
     // Judged separators are drawn dots (r=9 arcs), never text
     // middots: the title carries three (one per segment join
-    // across its two lines). The weather token
-    // chip sits in the right chrome (kind over quantified
-    // token); the set-piece pill took the top-left slot.
+    // across its two lines). The weather token rides the
+    // capsule band's right segment (kind, drawn dot,
+    // quantified token on one baseline); the restart label
+    // is the band's left segment.
     const titleDots = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 9
       && c.x > TITLE_BOX.x && c.x < TITLE_BOX.x + TITLE_BOX.w
       && c.y > TITLE_BOX.y && c.y < TITLE_BOX.y + TITLE_BOX.h).length;
     const subDot = titleDots >= 3;
-    const wxChip = f.ctx.calls.some((c) => c.m === "fillText" && c.text === "RAIN" && c.x > 950);
+    const wxChip = f.ctx.calls.some((c) => c.m === "fillText" && c.text === "RAIN" && c.x >= 846);
     check("P7", "cover: corner delivery in flight (ball airborne off the arc, box loaded) + title + weather chrome, zero banner overlap",
       f.state.phase === "play" && b.owner === null && b.passFrom !== null && b.passTarget === 4
         && fromCorner && b.height >= 0.45 && travelled >= 100 && b.trail.length >= 11
@@ -750,9 +751,7 @@ function probe7() {
         && t.includes("GOLDEN GOAL") && subDot
         && t.includes("RAIN") && t.includes("SLIP " + f.state.weather.slipPct + "%") && wxChip
         && !t.some((x) => x.includes("·"))
-        && t.includes("CORNER")
-        && !t.some((x) => x.includes("CORNER —"))
-        && !!cornerCall && parseInt(cornerCall.font.match(/(\d+)px/)[1], 10) >= 42
+        && !t.includes("CORNER") && !cornerCall
         && t.includes("HAR 0–0 FER") && t.includes(clockLabel(f.state)) && bannerOverlap === 0
         && !t.some((x) => /WASD|MOUSE AIM|K SHOOT/.test(x)),
       t.filter((x) => /HARBOUR|POWER|SET|HAR |1ST|RAIN|CORNER/.test(x)).join(" | ")
@@ -861,16 +860,16 @@ function probe7() {
   {
     const f = frames.fulltime;
     const t = texts(f);
-    // Named-scorer ledger: two team columns (headers y324,
-    // scorer lines from y370 at 46px pitch) plus the GG line
+    // Named-scorer ledger: two team columns (headers y296,
+    // scorer lines from y350 at 56px pitch) plus the GG line
     // below. Reconstruct each row from its fillText calls at
     // the row's y, ordered by x, with the GG drawn-dot
     // separator (r=7.5 arc) mapped back to " · ".
     const maxLines = Math.max(1,
       f.state.scorers.filter((s) => s.team === 0 && !s.golden).length,
       f.state.scorers.filter((s) => s.team === 1 && !s.golden).length);
-    const ggY = 370 + maxLines * 46 + 18;
-    const statsY = ggY + 58;
+    const ggY = 350 + maxLines * 56 + 24;
+    const statsY = ggY + 62;
     // Separator dots only: solid text/accent fills. A ball
     // trail ghost (translucent white, r9 at y~370) otherwise
     // impersonates a dot on the first ledger row.
@@ -878,7 +877,7 @@ function probe7() {
       .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 9 && Math.abs(c.y - y) < 1 && (c.fill === COLORS.text || c.fill === COLORS.accent)))
       .sort((a, b2) => a.x - b2.x)
       .map((c) => (c.m === "arc" ? " · " : c.text)).join("");
-    const ledgerRows = [324, ...Array.from({ length: maxLines }, (_, i) => 370 + i * 46), ggY];
+    const ledgerRows = [296, ...Array.from({ length: maxLines }, (_, i) => 350 + i * 56), ggY];
     const ledger = ledgerRows.map(rowText).filter((line) => line.length > 0);
     const badge = (txt) => f.ctx.calls.find((c) => c.m === "fillText" && c.text === txt);
     const rematch = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "R — REMATCH");
@@ -1144,12 +1143,12 @@ function probe9() {
     const ftMaxLines = Math.max(1,
       frames.fulltime.state.scorers.filter((s) => s.team === 0 && !s.golden).length,
       frames.fulltime.state.scorers.filter((s) => s.team === 1 && !s.golden).length);
-    const ftRows = [324, ...Array.from({ length: ftMaxLines }, (_, i) => 370 + i * 46), 370 + ftMaxLines * 46 + 18];
+    const ftRows = [296, ...Array.from({ length: ftMaxLines }, (_, i) => 350 + i * 56), 350 + ftMaxLines * 56 + 24];
     const ledger = ftRows.map((y) => frames.fulltime.ctx.calls
       .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 9 && Math.abs(c.y - y) < 1 && (c.fill === COLORS.text || c.fill === COLORS.accent)))
       .sort((a, b2) => a.x - b2.x)
       .map((c) => (c.m === "arc" ? " · " : c.text)).join("")).filter((line) => line.length > 0);
-    const ledgerCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.y === 370);
+    const ledgerCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.y === 350);
     check("P9", "FT ledger: header + named scorer rows + GG line, scorer ink >=6.5px@256",
       ledger.length === ftRows.length && ink256(fontPx(ledgerCall)) >= 6.5,
       "lines=" + ledger.length + " font=" + fontPx(ledgerCall) + "px ink@256=" + ink256(fontPx(ledgerCall)).toFixed(1) + "px");
@@ -1245,13 +1244,14 @@ function probe9() {
       "coverTexts=" + coverTexts.length);
     const weatherAll = ["cover", "shape", "goal"].every((n) => {
       const tt = texts(frames[n]);
-      const chip = frames[n].ctx.calls.some((c) => c.m === "fillText" && c.text === "RAIN" && c.x > 950);
+      const chip = frames[n].ctx.calls.some((c) => c.m === "fillText" && c.text === "RAIN" && c.x >= 846)
+        && frames[n].ctx.calls.some((c) => c.m === "fillRect" && c.x === 846 && c.y === 1);
       return tt.includes("RAIN") && tt.includes("SLIP " + frames[n].state.weather.slipPct + "%") && chip;
     });
     const wxCall = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "RAIN");
     const streaks = frames.cover.ctx.calls.filter((c) => c.m === "stroke" && c.stroke === "rgba(191,227,255,0.34)");
     const puddles = frames.cover.ctx.calls.filter((c) => c.m === "ellipse");
-    check("P9", "weather reads on judged frames (46px two-line token chip + rain streaks + wet-pitch puddles)",
+    check("P9", "weather reads on judged frames (capsule-band segment >=46px + rain streaks + wet-pitch puddles)",
       weatherAll && fontPx(wxCall) >= 46 && streaks.length >= 1 && puddles.length >= 6,
       "chipAll=" + weatherAll + " wxFont=" + fontPx(wxCall) + " wxInk@256=" + ink256(fontPx(wxCall)).toFixed(1)
         + " streakStrokes=" + streaks.length + " puddles=" + puddles.length);
@@ -1475,7 +1475,7 @@ function probe11() {
   if (t.includes("STAMINA")) counters.push("stamina");
   if (t.some((x) => x.includes("PASS ×"))) counters.push("pass");
   if (t.some((x) => /^(BALANCED|PRESS|COUNTER)$/.test(x))) counters.push("formation");
-  check("P11", "cover carries <=3 HUD counters (score, weather, corner)",
+  check("P11", "cover carries <=3 HUD counters (score, weather; corner segment dropped FINALPREP4)",
     counters.length <= 3 && counters.includes("score") && counters.includes("weather"),
     "counters=" + counters.join(","));
   const delivery = setpieceDelivery(state);
