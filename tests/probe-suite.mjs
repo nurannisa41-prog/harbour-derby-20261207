@@ -748,11 +748,11 @@ function probe7() {
     const arrow = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
     const stamCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "38%");
     const badgeCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "PRESS");
-    check("P7", "shape: 1-1 / 2ND 24 / PASS x4 / pressing / bar-only stamina + PRESS badge",
+    check("P7", "shape: 1-1 / 2ND 24 / PASS x4 / pressing / labelled dual stamina pills + PRESS badge",
       t.includes("HAR 1 — 1 FER") && t.includes("2ND 24") && t.includes("PASS ×4")
         && f.state.pressing && f.state.formation === "PRESS" && t.includes("38%")
-        && !t.includes("STAMINA")
-        && !!stamCall && parseInt(stamCall.font.match(/(\d+)px/)[1], 10) >= 26
+        && t.includes("STAMINA") && t.includes("100%")
+        && !!stamCall && parseInt(stamCall.font.match(/(\d+)px/)[1], 10) >= 52
         && !!badgeCall && parseInt(badgeCall.font.match(/(\d+)px/)[1], 10) >= 22,
       t.filter((x) => /HAR|2ND|PASS|%|PRESS/.test(x)).join(" | "));
     check("P7", "shape: aim arrow + rise-arc dots >=3px + ball trail drawn",
@@ -818,12 +818,12 @@ function probe7() {
     check("P7", "fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed",
       f.state.score[0] === 3 && f.state.score[1] === 2
         && !t.some((x) => /STAMINA|PASS ×|BALANCED|PRESS|COUNTER/.test(x))
-        && ledger[0] === "HAR  #9 (1ST :49)  ·  #7 (2ND :21)" && ledger[1] === "FER  #9 (2ND :45)  ·  #8 (2ND :18)"
+        && ledger[0] === "HAR  #9 (1ST : 49)  ·  #7 (2ND : 21)" && ledger[1] === "FER  #9 (2ND : 45)  ·  #8 (2ND : 18)"
         && ledger[2] === "GG — HAR #9 POWER SHOT");
     const stats = computeStats(f.state);
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
-      + "  ·  SAVES " + stats.saves[0] + "–" + stats.saves[1]
-      + "  ·  CORNERS " + stats.corners[0] + "–" + stats.corners[1];
+      + " · SAVES " + stats.saves[0] + "–" + stats.saves[1]
+      + " · CORNERS " + stats.corners[0] + "–" + stats.corners[1];
     const motmLine = t.find((x) => x.startsWith("MOTM "));
     const statsCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === statsLine);
     const statsCap256 = statsCall ? parseInt(statsCall.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
@@ -1015,9 +1015,17 @@ function probe9() {
     const stamCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "38%");
     const passCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "PASS ×4");
     const formCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "PRESS");
-    check("P9", "micro-HUD purged: no STAMINA word, stamina numerals >=42px (ink >=6px@256), PASS >=24px, badge >=22px",
-      !t.includes("STAMINA") && fontPx(stamCall) >= 42 && fontPx(passCall) >= 24 && fontPx(formCall) >= 22,
-      "stamina=" + fontPx(stamCall) + " pass=" + fontPx(passCall) + " badge=" + fontPx(formCall));
+    const ferStamCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "100%");
+    const stamLabelCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "STAMINA");
+    const chargeCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "64%");
+    check("P9", "stamina HUD labelled: STAMINA >=35px (cap >=5px@256), both % pills >=52px (ink >=7px@256), charge >=52px, PASS >=24px, badge >=22px",
+      t.includes("STAMINA") && fontPx(stamLabelCall) >= 35 && ink256(fontPx(stamLabelCall)) >= 5
+        && fontPx(stamCall) >= 52 && ink256(fontPx(stamCall)) >= 7
+        && fontPx(ferStamCall) >= 52 && ink256(fontPx(ferStamCall)) >= 7
+        && fontPx(chargeCall) >= 52 && ink256(fontPx(chargeCall)) >= 7
+        && fontPx(passCall) >= 24 && fontPx(formCall) >= 22,
+      "label=" + fontPx(stamLabelCall) + " har=" + fontPx(stamCall) + " fer=" + fontPx(ferStamCall)
+        + " charge=" + fontPx(chargeCall) + " pass=" + fontPx(passCall) + " badge=" + fontPx(formCall));
     const coverPass = texts(frames.cover).some((x) => x.includes("PASS ×"));
     check("P9", "PASS badge rises across frames (suppressed x0 at kickoff, x4 in play)", !coverPass && t.includes("PASS ×4"));
     // Every HUD text draw across the four judged frames clears 22px

@@ -252,13 +252,33 @@ def main():
           track_px >= 18 and filled_px >= 12 and 0.55 <= ratio <= 0.85,
           f"track={track_px}px filled={filled_px}px ratio={ratio:.2f}")
 
-    # Stamina numerals read at 256: light ink height in the numeral box.
-    for label, img in (("F2 38%", shape), ("F3 38%", goal)):
-        rows = [y for y in range(18, 30) if sum(1 for x in range(104, 130) if lum(img.getpixel((x, y))) > 0.5) >= 1]
-        ink_px = sum(1 for y in range(18, 30) for x in range(104, 130) if lum(img.getpixel((x, y))) > 0.5)
+    # Stamina pills read at 256: per-team percentage chips flanking
+    # the split bar. Gate: numeral ink >=7px tall and ink-vs-chip
+    # contrast >=7:1 on both pills, both live frames.
+    def pill_measure(img, x0, x1, y0=23, y1=33):
+        ink = [img.getpixel((x, y)) for y in range(y0, y1) for x in range(x0, x1)
+               if lum(img.getpixel((x, y))) > 0.5]
+        rows = [y for y in range(y0, y1)
+                if sum(1 for x in range(x0, x1) if lum(img.getpixel((x, y))) > 0.5) >= 2]
         ink_h = (max(rows) - min(rows) + 1) if rows else 0
-        check(f"stamina numeral ink >=4px at 256 ({label})", ink_h >= 4 and ink_px >= 5,
-              f"inkH={ink_h}px inkPx={ink_px} rows={rows}")
+        # Median luminances: means are polluted by anti-aliased edge
+        # pixels and the team-tinted pill borders inside the box.
+        import statistics as _stats
+        bg = [lum(img.getpixel((x, y))) for y in range(y0, y1) for x in range(x0, x1)
+              if lum(img.getpixel((x, y))) < 0.3]
+        if ink and bg:
+            ink_l = _stats.median(lum(p) for p in ink)
+            bg_l = _stats.median(bg)
+            ratio = (ink_l + 0.05) / (bg_l + 0.05)
+        else:
+            ratio = 0.0
+        return ink_h, len(ink), ratio
+    for label, img in (("F2", shape), ("F3", goal)):
+        for side, (x0, x1) in (("HAR", (76, 98)), ("FER", (152, 181))):
+            ink_h, ink_px, ratio = pill_measure(img, x0, x1)
+            check(f"stamina {side} pill ink >=7px + contrast >=7:1 at 256 ({label})",
+                  ink_h >= 7 and ink_px >= 10 and ratio >= 7.0,
+                  f"inkH={ink_h}px inkPx={ink_px} contrast={ratio:.2f}:1")
 
     # Teal vs both pitch stripes (sample stripe bands inside the pitch).
     teal_px = [cover.getpixel((x, y)) for y in range(h) for x in range(w) if near(cover.getpixel((x, y)), TEAL, 50)]
