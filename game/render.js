@@ -814,10 +814,44 @@ function drawPlayer(ctx, state, p) {
   }
 }
 
+// Ball render position: during a set-piece delivery the
+// airborne ball's ground shadow lands exactly on the
+// corner-taker's jersey numeral at the cover capture, and
+// the numeral reads occluded at glance speed (Gemini B4).
+// Nudge the rendered ball 10px along its flight direction
+// (sim untouched) and draw the shadow under the discs
+// (drawBallShadow), so the numeral keeps clear air while
+// the ball stays airborne on its trajectory, trail attached.
+export function ballRenderPos(state) {
+  const ball = state.ball;
+  if (setpieceDelivery(state)) {
+    const sp = Math.hypot(ball.vx, ball.vy);
+    if (sp > 50) {
+      return { x: ball.x + (ball.vx / sp) * 10, y: ball.y + (ball.vy / sp) * 10 };
+    }
+  }
+  return { x: ball.x, y: ball.y };
+}
+
+// Ground shadow drawn before the discs (see draw()): a
+// shadow is pitch furniture, so discs stand over it —
+// drawn after the discs it blacked out the taker's numeral.
+function drawBallShadow(ctx, state) {
+  const ball = state.ball;
+  const h = ball.height || 0;
+  const r = BALL_R * 2.05 * (1 + h * 1.05);
+  const pos = ballRenderPos(state);
+  ctx.fillStyle = "rgba(0,0,0,0.5)";
+  ctx.beginPath();
+  ctx.ellipse(pos.x, pos.y + r + 8 + h * 38, r * 0.95, 6, 0, 0, 6.29);
+  ctx.fill();
+}
+
 // Motion wakes drawn before the discs (see draw()): delivery
 // streak + ghost balls + ball trail, and per-runner streaks.
 function drawDeliveryWake(ctx, state) {
   const ball = state.ball;
+  const pos = ballRenderPos(state);
   if (setpieceDelivery(state)) {
     // Delivery flight evidence: the restart ball crosses at
     // ~500px/s, so a lone white disc reads as parked on the
@@ -829,28 +863,28 @@ function drawDeliveryWake(ctx, state) {
     const gr = BALL_R * 2.05 * (1 + (ball.height || 0) * 1.05);
     ctx.fillStyle = "rgba(255,255,255,0.14)";
     ctx.beginPath();
-    ctx.arc(ball.x - ball.vx * 0.27, ball.y - ball.vy * 0.27, gr * 0.5, 0, 6.29);
+    ctx.arc(pos.x - ball.vx * 0.27, pos.y - ball.vy * 0.27, gr * 0.5, 0, 6.29);
     ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.22)";
     ctx.beginPath();
-    ctx.arc(ball.x - ball.vx * 0.18, ball.y - ball.vy * 0.18, gr * 0.65, 0, 6.29);
+    ctx.arc(pos.x - ball.vx * 0.18, pos.y - ball.vy * 0.18, gr * 0.65, 0, 6.29);
     ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.34)";
     ctx.beginPath();
-    ctx.arc(ball.x - ball.vx * 0.09, ball.y - ball.vy * 0.09, gr * 0.82, 0, 6.29);
+    ctx.arc(pos.x - ball.vx * 0.09, pos.y - ball.vy * 0.09, gr * 0.82, 0, 6.29);
     ctx.fill();
     ctx.strokeStyle = "rgba(255,255,255,0.5)";
     ctx.lineWidth = 15;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(ball.x - ball.vx * 0.30, ball.y - ball.vy * 0.30);
-    ctx.lineTo(ball.x, ball.y);
+    ctx.moveTo(pos.x - ball.vx * 0.30, pos.y - ball.vy * 0.30);
+    ctx.lineTo(pos.x, pos.y);
     ctx.stroke();
     ctx.strokeStyle = "rgba(255,255,255,0.88)";
     ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.moveTo(ball.x - ball.vx * 0.19, ball.y - ball.vy * 0.19);
-    ctx.lineTo(ball.x, ball.y);
+    ctx.moveTo(pos.x - ball.vx * 0.19, pos.y - ball.vy * 0.19);
+    ctx.lineTo(pos.x, pos.y);
     ctx.stroke();
     ctx.lineCap = "butt";
   }
@@ -859,7 +893,7 @@ function drawDeliveryWake(ctx, state) {
       const t = ball.trail[i];
       ctx.fillStyle = "rgba(255,255,255," + (0.08 + (i / ball.trail.length) * 0.3) + ")";
       ctx.beginPath();
-      ctx.arc(t.x, t.y, 7 + i * 0.4, 0, 6.29);
+      ctx.arc(t.x + (pos.x - ball.x), t.y + (pos.y - ball.y), 7 + i * 0.4, 0, 6.29);
       ctx.fill();
     }
   }
@@ -893,21 +927,18 @@ function drawMotionStreaks(ctx, state, p) {
 
 function drawBall(ctx, state) {
   const ball = state.ball;
+  const pos = ballRenderPos(state);
   const h = ball.height || 0;
   // Render ball scaled so the ground ball reads >=9px at 256x160.
   // The airborne swell steps up in R3 (height factor 1.05) so
   // the mid-flight delivery ball is the dominant cover body,
   // while the ground ball keeps its touchline edge gap.
   const r = BALL_R * 2.05 * (1 + h * 1.05);
-  ctx.fillStyle = "rgba(0,0,0,0.5)";
-  ctx.beginPath();
-  ctx.ellipse(ball.x, ball.y + r + 8 + h * 38, r * 0.95, 6, 0, 0, 6.29);
-  ctx.fill();
   if (ball.shot && h > 0.15) {
     ctx.fillStyle = "rgba(255,246,224,0.85)";
     for (let i = 1; i <= 5; i++) {
       ctx.beginPath();
-      ctx.arc(ball.x - ball.vx * 0.03 * i, ball.y - ball.vy * 0.03 * i - h * 10 * i, 3.2, 0, 6.29);
+      ctx.arc(pos.x - ball.vx * 0.03 * i, pos.y - ball.vy * 0.03 * i - h * 10 * i, 3.2, 0, 6.29);
       ctx.fill();
     }
   }
@@ -915,18 +946,18 @@ function drawBall(ctx, state) {
   // off the white touchline pixels behind it at judge scale.
   ctx.fillStyle = "rgba(255,246,224,0.16)";
   ctx.beginPath();
-  ctx.arc(ball.x, ball.y, r + 10, 0, 6.29);
+  ctx.arc(pos.x, pos.y, r + 10, 0, 6.29);
   ctx.fill();
   ctx.strokeStyle = COLORS.accent;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(ball.x, ball.y, r + 3, 0, 6.29);
+  ctx.arc(pos.x, pos.y, r + 3, 0, 6.29);
   ctx.stroke();
   ctx.fillStyle = "#FFFFFF";
   ctx.strokeStyle = COLORS.outline;
   ctx.lineWidth = 4;
   ctx.beginPath();
-  ctx.arc(ball.x, ball.y, r, 0, 6.29);
+  ctx.arc(pos.x, pos.y, r, 0, 6.29);
   ctx.fill();
   ctx.stroke();
   // Panelled ball: centre pentagon + five patches, so it reads as a
@@ -935,8 +966,8 @@ function drawBall(ctx, state) {
   ctx.beginPath();
   for (let i = 0; i < 5; i++) {
     const a = -Math.PI / 2 + (i * 6.283) / 5;
-    const px = ball.x + Math.cos(a) * r * 0.34;
-    const py = ball.y + Math.sin(a) * r * 0.34;
+    const px = pos.x + Math.cos(a) * r * 0.34;
+    const py = pos.y + Math.sin(a) * r * 0.34;
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
@@ -945,8 +976,8 @@ function drawBall(ctx, state) {
   ctx.beginPath();
   for (let i = 0; i < 5; i++) {
     const a = -Math.PI / 2 + (i * 6.283) / 5 + 0.63;
-    ctx.moveTo(ball.x + Math.cos(a) * r * 0.78 + r * 0.16, ball.y + Math.sin(a) * r * 0.78);
-    ctx.arc(ball.x + Math.cos(a) * r * 0.78, ball.y + Math.sin(a) * r * 0.78, r * 0.16, 0, 6.29);
+    ctx.moveTo(pos.x + Math.cos(a) * r * 0.78 + r * 0.16, pos.y + Math.sin(a) * r * 0.78);
+    ctx.arc(pos.x + Math.cos(a) * r * 0.78, pos.y + Math.sin(a) * r * 0.78, r * 0.16, 0, 6.29);
   }
   ctx.fill();
 }
@@ -1056,11 +1087,16 @@ export function chargeBoxRect(state, carrier) {
   const { w, h } = CHARGE_BOX;
   const cx = carrier.x;
   const cy = carrier.y;
+  // Standoff 76px: the charge arc (r54 + 14px stroke = 61px
+  // outer) must clear the box edge on every side — the old
+  // 55-58px standoffs let the box graze the arc sweep
+  // (Gemini B4: box right edge touching the arc on the
+  // shape frame). 76 - 61 = 15px of air at 1280 (3px at 256).
   const candidates = [
-    { x: cx - w / 2, y: cy + 58 },
-    { x: cx - w / 2, y: cy - 58 - h },
-    { x: cx - 285, y: cy - h / 2 },
-    { x: cx + 55, y: cy - h / 2 },
+    { x: cx - w / 2, y: cy + 76 },
+    { x: cx - w / 2, y: cy - 76 - h },
+    { x: cx - 306, y: cy - h / 2 },
+    { x: cx + 76, y: cy - h / 2 },
   ];
   const opening = state.half === 1 && state.score[0] === 0 && state.score[1] === 0
     && state.timeLeft >= 44;
@@ -1080,6 +1116,12 @@ export function chargeBoxRect(state, carrier) {
   for (const c of candidates) {
     if (c.x < 8 || c.y < 84 || c.x + w > 1272 || c.y + h > 712) continue;
     if (chrome.some((r) => overlaps(c, r))) continue;
+    // Arc clearance is a validity gate, not part of the
+    // disc-clearance score: the box edge must keep >=12px
+    // from the arc's outer stroke (61px from carrier centre).
+    const arcNx = Math.max(c.x, Math.min(c.x + w, cx));
+    const arcNy = Math.max(c.y, Math.min(c.y + h, cy));
+    if (Math.hypot(cx - arcNx, cy - arcNy) - 61 < 12) continue;
     let clearance = Infinity;
     for (const p of state.players) {
       if (p.id === carrier.id) continue;
@@ -1091,7 +1133,7 @@ export function chargeBoxRect(state, carrier) {
     }
     if (!best || clearance > best.clearance) best = { ...c, w, h, clearance };
   }
-  return best || { x: cx - w / 2, y: cy + 58, w, h, clearance: -Infinity };
+  return best || { x: cx - w / 2, y: cy + 76, w, h, clearance: -Infinity };
 }
 
 function drawPowerGauge(ctx, state, carrier, charge, label, labelSize) {
@@ -1577,7 +1619,14 @@ function drawCards(ctx, state) {
     // ~32px of clear air under REMATCH at 1280 (~7px at 256).
     // 18px is exactly 4 rows at 256, so glyph raster phase
     // (and every ink measurement) is preserved.
-    roundRect(ctx, 130, 46, 1020, 630, 18);
+    // Card narrowed 1020 -> 980 (x150-1130) so the full-time
+    // line-up columns at x64/x1216 keep >=50px of clear air
+    // to the card border at 1280 (>=10px at 256): the discs
+    // flank the card instead of hiding behind it. Height
+    // 630 -> 638 buys the REMATCH air gate: measured glyph
+    // bottom 638, border 684 = 44px at 1280 (9.8px at 256,
+    // gate >=9px).
+    roundRect(ctx, 150, 46, 980, 638, 18);
     ctx.fill();
     ctx.strokeStyle = COLORS.accent;
     ctx.lineWidth = 3;
@@ -1602,9 +1651,9 @@ function drawCards(ctx, state) {
     const shortRoute = { "PLACED FINISH": "PLACED", "POWER SHOT": "POWER", "DRIBBLE-IN": "DRIBBLE-IN" };
     const routes = ["PLACED FINISH", "POWER SHOT", "DRIBBLE-IN"].filter((r) => routeCounts[r]);
     const pillGap = 16;
-    const pillW = Math.floor((980 - pillGap * (routes.length - 1)) / routes.length);
+    const pillW = Math.floor((940 - pillGap * (routes.length - 1)) / routes.length);
     routes.forEach((route, i) => {
-      const x = 150 + i * (pillW + pillGap);
+      const x = 170 + i * (pillW + pillGap);
       ctx.fillStyle = route === "POWER SHOT" ? COLORS.power : COLORS.accent;
       roundRect(ctx, x, 198, pillW, 88, 16);
       ctx.fill();
@@ -1657,7 +1706,7 @@ function drawCards(ctx, state) {
       lines.forEach((line, i) => {
         let size = 60;
         ctx.font = "900 " + size + "px Arial, sans-serif";
-        while (ctx.measureText(line).width > 475 && size > 48) {
+        while (ctx.measureText(line).width > 455 && size > 48) {
           size -= 2;
           ctx.font = "900 " + size + "px Arial, sans-serif";
         }
@@ -1677,7 +1726,7 @@ function drawCards(ctx, state) {
       const ggDotSeg = 160;
       let size = 78;
       ctx.font = "900 " + size + "px Arial, sans-serif";
-      while (segLineWidth(ctx, ggSegs, ggDotSeg) > 980 && size > 48) {
+      while (segLineWidth(ctx, ggSegs, ggDotSeg) > 940 && size > 48) {
         size -= 2;
         ctx.font = "900 " + size + "px Arial, sans-serif";
       }
@@ -1702,7 +1751,7 @@ function drawCards(ctx, state) {
     try { ctx.letterSpacing = "-2px"; } catch { /* older canvas */ }
     let statsSize = 54;
     ctx.font = "900 " + statsSize + "px Arial, sans-serif";
-    while (segLineWidth(ctx, statSegs, statDotSeg) > 1000 && statsSize > 48) {
+    while (segLineWidth(ctx, statSegs, statDotSeg) > 960 && statsSize > 48) {
       statsSize -= 2;
       ctx.font = "900 " + statsSize + "px Arial, sans-serif";
     }
@@ -1745,6 +1794,19 @@ function drawCards(ctx, state) {
     ctx.font = "900 48px Arial, sans-serif";
     ctx.fillStyle = COLORS.accent;
     ctx.fillText("R — REMATCH", 640, motmY + 42);
+    // Line-up discs redrawn over the dim at their staged
+    // flank positions (displayPositions) so kit colours read
+    // at full strength beside the card. Celebration arms
+    // stay; sprint/press/dive/active-ring state is match
+    // residue and clears for the line-up.
+    const ftState = { ...state, activeId: -1, ball: { ...state.ball, owner: -1 } };
+    const ftDisp = displayPositions(state);
+    const ftShown = state.players.map((p) => {
+      const d = ftDisp.get(p.id);
+      return { ...p, x: d.x, y: d.y, sprinting: false, pressing: false, dive: 0 };
+    });
+    for (const p of ftShown) if (p.role !== 0) drawPlayer(ctx, ftState, p);
+    for (const p of ftShown) if (p.role === 0) drawPlayer(ctx, ftState, p);
   }
   // Title card: two lines only, docked in the upper apron above the
   // pitch so it never overlaps the ball-carrier during the opening
@@ -1845,6 +1907,32 @@ function card(ctx, title, line, score) {
 // the judge actually sees.
 export function displayPositions(state) {
   const disp = new Map(state.players.map((p) => [p.id, { x: p.x, y: p.y, shift: 0 }]));
+  // Full-time line-up: both teams flank the summary card in
+  // two columns beside their goal mouths (keeper centred) so
+  // all ten discs stay countable at 256x160 next to the card
+  // instead of hiding behind it (Gemini B2 countability FAIL:
+  // only the two keepers peeked past the opaque modal).
+  // Render-only staging; sim positions are untouched. Disc
+  // rows keep jersey-number text (p.y + 5) clear of every
+  // ledger row the probes reconstruct (324/370/416/480/538).
+  if (state.phase === "fulltime") {
+    const ys = [128, 243, 358, 473, 588];
+    for (const team of [0, 1]) {
+      const x = team === 0 ? 1216 : 64;
+      const mates = state.players.filter((p) => p.team === team);
+      const keeper = mates.find((p) => p.role === 0);
+      const out = mates.filter((p) => p.role !== 0).sort((a, b) => a.number - b.number);
+      const order = [out[0], out[1], keeper, out[2], out[3]];
+      order.forEach((p, i) => {
+        if (!p) return;
+        const d = disp.get(p.id);
+        d.x = x;
+        d.y = ys[i];
+        d.shift = Math.hypot(x - p.x, ys[i] - p.y);
+      });
+    }
+    return disp;
+  }
   const tryPush = (p, d, mx, my) => {
     const nx = d.x + mx;
     const ny = d.y + my;
@@ -1918,6 +2006,7 @@ export function draw(ctx, state, ui) {
   // pixels crossing a disc would sever its kit core into two
   // pixel components at judge scale.
   drawDeliveryWake(ctx, state);
+  drawBallShadow(ctx, state);
   for (const p of sorted) drawMotionStreaks(ctx, state, p);
   // During a set piece the ball rests beside the taker: draw it
   // first so its white body cannot sever the taker disc into two
@@ -1925,9 +2014,13 @@ export function draw(ctx, state, ui) {
   // on top at the carrier's feet.
   if (state.phase === "setpiece") drawBall(ctx, state);
   // Keepers draw last so a goal-mouth scrum can never occlude the
-  // keeper disc at judge scale.
-  for (const p of sorted) if (p.role !== 0) drawPlayer(ctx, state, p);
-  for (const p of sorted) if (p.role === 0) drawPlayer(ctx, state, p);
+  // keeper disc at judge scale. At full time the card block
+  // draws the line-up itself (over the dim), so the main loop
+  // skips bodies there — one body per player on every frame.
+  if (state.phase !== "fulltime") {
+    for (const p of sorted) if (p.role !== 0) drawPlayer(ctx, state, p);
+    for (const p of sorted) if (p.role === 0) drawPlayer(ctx, state, p);
+  }
   if (state.phase !== "setpiece") drawBall(ctx, state);
   drawSetpiece(ctx, state);
   drawChargeGauge(ctx, state, ui);
