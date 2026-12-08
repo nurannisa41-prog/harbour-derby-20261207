@@ -380,6 +380,47 @@ def main():
           power_px >= 8 and pct_px >= 10,
           f"powerPx={power_px} pctPx={pct_px}")
 
+    # Keycap grammar (R3INTJ): [J] PASS and [2] PRESS pills
+    # keep >=8px of air at 256 (the face-to-face keycap seam
+    # was Gemini B5 delta 2's sole artifact), and each keycap
+    # glyph (J pass, 2 formation, K charge) carries readable
+    # ink inside its cap at judge scale.
+    def is_gold_band(px):
+        return px[0] > 200 and 150 < px[1] < 225 and px[2] < 130
+
+    def is_dark_band(px):
+        return lum(px) < 0.04
+
+    pass_r = max([x for x in range(0, 90)
+                  if sum(1 for y in range(146, 156) if is_dark_band(shape.getpixel((x, y)))) >= 6],
+                 default=0)
+    badge_l = min([x for x in range(90, 256)
+                   if sum(1 for y in range(146, 156) if is_gold_band(shape.getpixel((x, y)))) >= 6],
+                  default=255)
+    pill_gap = badge_l - pass_r - 1
+    check("keycap pill gap >=8px at 256 (PASS pill to formation badge)",
+          pill_gap >= 8, f"gap={pill_gap}px passR={pass_r} badgeL={badge_l}")
+
+    def is_cream(px):
+        return px[0] > 235 and px[1] > 225 and px[2] > 195
+
+    def glyph_ink(box_cols, box_rows, glyph_test):
+        pts = [(x, y) for y in box_rows for x in box_cols
+               if glyph_test(shape.getpixel((x, y)))]
+        rows = sorted(set(y for _, y in pts))
+        return len(pts), (rows[-1] - rows[0] + 1) if rows else 0
+
+    j_px, j_h = glyph_ink(range(32, 40), range(146, 156),
+                          lambda px: lum(px) < 0.15)
+    k_px, k_h = glyph_ink(range(37, 45), range(47, 58),
+                          lambda px: lum(px) < 0.15)
+    two_px, two_h = glyph_ink(range(98, 107), range(146, 156),
+                              lambda px: px[0] > 200 and px[1] > 190 and px[2] > 150)
+    check("keycap glyphs read at 256 (J/2/K ink in cap)",
+          j_px >= 6 and j_h >= 5 and k_px >= 8 and k_h >= 5
+          and two_px >= 3 and two_h >= 4,
+          f"J px={j_px} h={j_h} | 2 px={two_px} h={two_h} | K px={k_px} h={k_h}")
+
     # CORNER pill in the scoreboard band: pill rect x16..~310,
     # y11..67 at 1280 -> cols 3..62, rows 2..15 at 256; label
     # ink starts x48 (col 9.6). Air to the score pill is
