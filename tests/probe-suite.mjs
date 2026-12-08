@@ -860,21 +860,24 @@ function probe7() {
   {
     const f = frames.fulltime;
     const t = texts(f);
-    // Named-scorer ledger: two team columns (headers y342,
-    // scorer lines from y388 at 46px pitch) plus the GG line
+    // Named-scorer ledger: two team columns (headers y324,
+    // scorer lines from y370 at 46px pitch) plus the GG line
     // below. Reconstruct each row from its fillText calls at
     // the row's y, ordered by x, with the GG drawn-dot
     // separator (r=7.5 arc) mapped back to " · ".
     const maxLines = Math.max(1,
       f.state.scorers.filter((s) => s.team === 0 && !s.golden).length,
       f.state.scorers.filter((s) => s.team === 1 && !s.golden).length);
-    const ggY = 388 + maxLines * 46 + 18;
+    const ggY = 370 + maxLines * 46 + 18;
     const statsY = ggY + 58;
+    // Separator dots only: solid text/accent fills. A ball
+    // trail ghost (translucent white, r9 at y~370) otherwise
+    // impersonates a dot on the first ledger row.
     const rowText = (y) => f.ctx.calls
-      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 9 && Math.abs(c.y - y) < 1))
+      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 9 && Math.abs(c.y - y) < 1 && (c.fill === COLORS.text || c.fill === COLORS.accent)))
       .sort((a, b2) => a.x - b2.x)
       .map((c) => (c.m === "arc" ? " · " : c.text)).join("");
-    const ledgerRows = [342, ...Array.from({ length: maxLines }, (_, i) => 388 + i * 46), ggY];
+    const ledgerRows = [324, ...Array.from({ length: maxLines }, (_, i) => 370 + i * 46), ggY];
     const ledger = ledgerRows.map(rowText).filter((line) => line.length > 0);
     const badge = (txt) => f.ctx.calls.find((c) => c.m === "fillText" && c.text === txt);
     const rematch = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "R — REMATCH");
@@ -1135,12 +1138,12 @@ function probe9() {
     const ftMaxLines = Math.max(1,
       frames.fulltime.state.scorers.filter((s) => s.team === 0 && !s.golden).length,
       frames.fulltime.state.scorers.filter((s) => s.team === 1 && !s.golden).length);
-    const ftRows = [342, ...Array.from({ length: ftMaxLines }, (_, i) => 388 + i * 46), 388 + ftMaxLines * 46 + 18];
+    const ftRows = [324, ...Array.from({ length: ftMaxLines }, (_, i) => 370 + i * 46), 370 + ftMaxLines * 46 + 18];
     const ledger = ftRows.map((y) => frames.fulltime.ctx.calls
-      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 9 && Math.abs(c.y - y) < 1))
+      .filter((c) => (c.m === "fillText" && c.y === y) || (c.m === "arc" && c.r === 9 && Math.abs(c.y - y) < 1 && (c.fill === COLORS.text || c.fill === COLORS.accent)))
       .sort((a, b2) => a.x - b2.x)
       .map((c) => (c.m === "arc" ? " · " : c.text)).join("")).filter((line) => line.length > 0);
-    const ledgerCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.y === 388);
+    const ledgerCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.y === 370);
     check("P9", "FT ledger: header + named scorer rows + GG line, scorer ink >=6.5px@256",
       ledger.length === ftRows.length && ink256(fontPx(ledgerCall)) >= 6.5,
       "lines=" + ledger.length + " font=" + fontPx(ledgerCall) + "px ink@256=" + ink256(fontPx(ledgerCall)).toFixed(1) + "px");

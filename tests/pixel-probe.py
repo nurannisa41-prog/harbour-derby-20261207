@@ -666,12 +666,12 @@ def main():
     check("goal orphan surge bar px == 0", orphan == 0, f"orphanAmberPx={orphan}")
 
     # FT: badge ink + 3 ledger text rows.
-    ft_rows = [y for y in range(48, 70) if any(near(ft.getpixel((x, y)), DARK, 60) for x in range(60, 196))]
+    ft_rows = [y for y in range(44, 66) if any(near(ft.getpixel((x, y)), DARK, 60) for x in range(60, 196))]
     ft_ink = (max(ft_rows) - min(ft_rows) + 1) if ft_rows else 0
     check("FT PLACED badge ink >= 10px at 256", ft_ink >= 10, f"ink={ft_ink}px")
     # Two-column named ledger below the route pills: team
-    # headers (~76), two scorer rows (~86/96) and the GG
-    # line (~111); stats and MOTM follow at ~124/134. Cream
+    # headers (~72), two scorer rows (~82/92) and the GG
+    # line (~107); stats and MOTM follow at ~120/130. Cream
     # band scan (lum>0.4) counts scorer/GG rows; the
     # amber/teal headers are counted by kit-colour pixels
     # (blended cream AA falls inside wide near() tolerances,
@@ -689,15 +689,15 @@ def main():
             else:
                 bands.append([y, y])
         return bands
-    ledger_bands = text_bands(70, 118)
-    har_hdr = sum(1 for y in range(70, 81) for x in range(60, 100)
+    ledger_bands = text_bands(75, 114)
+    har_hdr = sum(1 for y in range(66, 77) for x in range(60, 100)
                   if near(ft.getpixel((x, y)), AMBER, 80))
-    fer_hdr = sum(1 for y in range(70, 81) for x in range(160, 196)
+    fer_hdr = sum(1 for y in range(66, 77) for x in range(160, 196)
                   if near(ft.getpixel((x, y)), TEAL, 80))
     check("FT ledger = headers + 2 scorer rows + GG at 256",
           len(ledger_bands) == 3 and har_hdr >= 15 and fer_hdr >= 15,
           f"creamRows={len(ledger_bands)} at y={[b[0] for b in ledger_bands]} harHdrPx={har_hdr} ferHdrPx={fer_hdr}")
-    stat_bands = text_bands(118, 139)
+    stat_bands = text_bands(114, 135)
     check("FT stats + MOTM = 2 text rows at 256", len(stat_bands) == 2, f"rows={len(stat_bands)} at y={[b[0] for b in stat_bands]}")
 
     # Ink heights: ledger rows and the two stats rows must each
@@ -715,11 +715,11 @@ def main():
             else:
                 bands.append([y, y])
         return [b[1] - b[0] + 1 for b in bands]
-    ledger_ink = ink_bands(ft, 79, 118, 40, 216, min_light=8, t=0.4)
+    ledger_ink = ink_bands(ft, 75, 114, 40, 216, min_light=8, t=0.4)
     check("FT ledger ink >=7px per scorer/GG row at 256 (headers SS-gated by kit colour)",
           len(ledger_ink) == 3 and min(ledger_ink) >= 7,
           f"inkBands={ledger_ink}")
-    stats_ink = ink_bands(ft, 118, 139, 40, 216, min_light=8)
+    stats_ink = ink_bands(ft, 114, 135, 40, 216, min_light=8)
     check("FT stats ink >=7px + MOTM >=7px at 256",
           len(stats_ink) == 2 and min(stats_ink) >= 7,
           f"inkBands={stats_ink}")
@@ -734,13 +734,13 @@ def main():
         return dot_reads(ft, rows, dot_cols, dark_cols)
 
     # GG dot located as an isolated run on the GG row
-    # (y~111); air = dark columns to the nearest glyph runs.
-    gg_dot = find_dot_run(ft, 111, 60, 200)
+    # (y~107); air = dark columns to the nearest glyph runs.
+    gg_dot = find_dot_run(ft, 107, 60, 200)
     ledger_span = (gg_dot[1] - gg_dot[0] + 1) if gg_dot else 0
     ledger_air_l = gg_dot[2] if gg_dot else 0
     ledger_air_r = gg_dot[3] if gg_dot else 0
-    sd1 = find_dot_run2(ft, 123, 75, 120, min_gap=1)
-    sd2 = find_dot_run2(ft, 123, 130, 180, min_gap=1)
+    sd1 = find_dot_run2(ft, 119, 75, 120, min_gap=1)
+    sd2 = find_dot_run2(ft, 119, 130, 180, min_gap=1)
     stats_span1 = (sd1[1] - sd1[0] + 1) if sd1 else 0
     stats_span2 = (sd2[1] - sd2[0] + 1) if sd2 else 0
     check("FT drawn dots read at 256 (GG separator + both stats separators, spans>=3px, GG air>=8px/side muse2 gate)",
@@ -852,21 +852,21 @@ def main():
         ("GOAL! pop", ss_ink(goal, 100, 156, 42, 54, T_GOLD)),
         ("goal subtitle", ss_ink_cols(goal, [(64, max(65, arm_lo - 3)), (chev_tip + 2, 192)], 60, 73, T_TEXT)),
         ("goal PLACED badge", ss_dark(goal, 70, 186, 127, 141)),
-        ("FULL TIME", ss_ink(ft, 108, 148, 17, 27, T_TEXT)),
-        ("GOLDEN GOAL", ss_ink(ft, 100, 156, 28, 37, T_GOLD)),
-        ("HARBOUR WINS", ss_ink(ft, 76, 180, 38, 47, T_GOLD)),
-        ("FT PLACED badge", ss_dark(ft, 34, 122, 52, 66)),
-        ("FT POWER badge", ss_dark(ft, 134, 222, 52, 66)),
-        ("ledger HAR header", ss_ink_color(ft, 66, 92, 71, 81, AMBER)),
-        ("ledger FER header", ss_ink_color(ft, 164, 190, 71, 81, TEAL)),
-        ("scorer HAR row1", ss_ink(ft, 30, 128, 82, 92, T_TEXT)),
-        ("scorer FER row1", ss_ink(ft, 128, 226, 82, 92, T_TEXT)),
-        ("scorer HAR row2", ss_ink(ft, 30, 128, 92, 102, T_TEXT)),
-        ("scorer FER row2", ss_ink(ft, 128, 226, 92, 102, T_TEXT)),
-        ("GG line", ss_ink(ft, 40, 216, 106, 116, T_TEXT)),
-        ("FT stats", ss_ink(ft, 40, 216, 119, 129, T_TEXT)),
-        ("MOTM", ss_ink(ft, 60, 196, 129, 139, T_TEXT)),
-        ("REMATCH", ss_ink(ft, 92, 164, 138, 148, T_GOLD)),
+        ("FULL TIME", ss_ink(ft, 108, 148, 13, 23, T_TEXT)),
+        ("GOLDEN GOAL", ss_ink(ft, 100, 156, 24, 33, T_GOLD)),
+        ("HARBOUR WINS", ss_ink(ft, 76, 180, 34, 43, T_GOLD)),
+        ("FT PLACED badge", ss_dark(ft, 34, 122, 48, 62)),
+        ("FT POWER badge", ss_dark(ft, 134, 222, 48, 62)),
+        ("ledger HAR header", ss_ink_color(ft, 66, 92, 67, 77, AMBER)),
+        ("ledger FER header", ss_ink_color(ft, 164, 190, 67, 77, TEAL)),
+        ("scorer HAR row1", ss_ink(ft, 30, 128, 78, 88, T_TEXT)),
+        ("scorer FER row1", ss_ink(ft, 128, 226, 78, 88, T_TEXT)),
+        ("scorer HAR row2", ss_ink(ft, 30, 128, 88, 98, T_TEXT)),
+        ("scorer FER row2", ss_ink(ft, 128, 226, 88, 98, T_TEXT)),
+        ("GG line", ss_ink(ft, 40, 216, 102, 112, T_TEXT)),
+        ("FT stats", ss_ink(ft, 40, 216, 115, 125, T_TEXT)),
+        ("MOTM", ss_ink(ft, 60, 196, 125, 135, T_TEXT)),
+        ("REMATCH", ss_ink(ft, 92, 164, 134, 144, T_GOLD)),
     ]
     for label, ink_h in ss_items:
         check(f"[SS] {label} ink >=6.5px at 256", ink_h >= 6.5, f"inkH={ink_h}px")
