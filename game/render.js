@@ -54,7 +54,9 @@ const SEP_DOT_R = 9;
 // edge so it reads as a physical key at 256x160. light=true
 // draws a cream cap with dark letter (on dark pills);
 // light=false a dark cap with cream letter (on the gold
-// formation badge).
+// formation badge). Letter at 40px (~5.6px cap ink at 256):
+// the 30px letter (~4.2px) blurred into an indistinct square
+// at judge scale (Gemini B5 delta 2 artifact).
 function drawKeycap(ctx, x, y, w, h, label, light) {
   ctx.fillStyle = light ? "rgba(8,18,34,0.55)" : "rgba(255,246,224,0.35)";
   roundRect(ctx, x, y + 3, w, h, 8);
@@ -63,10 +65,10 @@ function drawKeycap(ctx, x, y, w, h, label, light) {
   roundRect(ctx, x, y, w, h, 8);
   ctx.fill();
   ctx.strokeStyle = light ? COLORS.outline : "rgba(255,246,224,0.6)";
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 3;
   ctx.stroke();
   ctx.fillStyle = light ? COLORS.outline : "#FFF6E0";
-  ctx.font = "900 30px Arial, sans-serif";
+  ctx.font = "900 40px Arial, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(label, x + w / 2, y + h / 2 + 1);
@@ -1201,7 +1203,11 @@ function drawChargeGauge(ctx, state, ui) {
 // best-clearance side wins; ties keep the legacy below
 // placement. Deterministic in state; probes assert the
 // clearance floor on judged frames.
-export const CHARGE_BOX = { w: 230, h: 92 };
+// Box widened 230 -> 260 to carry a leading [K] keycap
+// (the charge key) beside the POWER label/% column, so
+// pass (J), formation (1/2/3) and shoot-charge (K) form one
+// legible keycap grammar on the shape frame.
+export const CHARGE_BOX = { w: 260, h: 92 };
 export function chargeBoxRect(state, carrier) {
   const { w, h } = CHARGE_BOX;
   const cx = carrier.x;
@@ -1214,7 +1220,7 @@ export function chargeBoxRect(state, carrier) {
   const candidates = [
     { x: cx - w / 2, y: cy + 76 },
     { x: cx - w / 2, y: cy - 76 - h },
-    { x: cx - 306, y: cy - h / 2 },
+    { x: cx - w - 76, y: cy - h / 2 },
     { x: cx + 76, y: cy - h / 2 },
   ];
   const opening = state.half === 1 && state.score[0] === 0 && state.score[1] === 0
@@ -1299,17 +1305,25 @@ function drawPowerGauge(ctx, state, carrier, charge, label, labelSize) {
   // meter at glance speed. The label size-steps 46 -> 42px
   // inside the widened chip (>=6.7px cap ink at 256; the old
   // 36px/30px labels measured ~5px and below the floor).
+  // The player gauge leads with a [K] keycap (K is the
+  // charge key) and stacks label/% in the right column; the
+  // AI gauge has no key to cue, so it keeps the centred
+  // two-line layout.
+  const playerGauge = label === "POWER";
+  if (playerGauge) drawKeycap(ctx, box.x + 12, box.y + 23, 48, 46, "K", true);
+  const textCx = playerGauge ? box.x + 161 : box.x + box.w / 2;
+  const labelBudget = playerGauge ? 170 : 214;
   ctx.fillStyle = COLORS.accent;
   let fitSize = labelSize;
   ctx.font = "900 " + fitSize + "px Arial, sans-serif";
-  while (ctx.measureText(label).width > 214 && fitSize > 42) {
+  while (ctx.measureText(label).width > labelBudget && fitSize > 42) {
     fitSize -= 2;
     ctx.font = "900 " + fitSize + "px Arial, sans-serif";
   }
   try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(label, box.x + box.w / 2, box.y + 20);
+  ctx.fillText(label, textCx, box.y + 20);
   ctx.fillStyle = COLORS.text;
   // Charge numerals at 52px with tracked spacing on a bordered
   // dark chip: ~8px ink at 256 keeps both digit counters open
@@ -1318,7 +1332,7 @@ function drawPowerGauge(ctx, state, carrier, charge, label, labelSize) {
   // trailing digit against the goal-mouth shadow).
   ctx.font = "900 52px Arial, sans-serif";
   try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
-  ctx.fillText(Math.round(charge * 100) + "%", box.x + box.w / 2, box.y + 60);
+  ctx.fillText(Math.round(charge * 100) + "%", textCx, box.y + 60);
   try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
 }
 
@@ -1503,21 +1517,25 @@ function drawHud(ctx, state, ui) {
     // slot, and the bottom band is disc-free at capture ticks.
     // 46px type (~7.3px cap ink at 256) replaces the 30px
     // chip that measured ~3px of ink — a repeated readout
-    // below the glance floor. The pill widens leftward to
-    // carry a "J" keycap (the pass key) at its right end:
-    // a boxed key glyph reads as a control cue at 256
-    // without adding a text group.
+    // below the glance floor. A "J" keycap (the pass key)
+    // leads at the pill's left edge, matching the formation
+    // badge's "[2] PRESS" scanning grammar: the earlier
+    // right-end keycap jammed face-to-face against the
+    // badge's number keycap across an 8px pill gap and the
+    // J blurred at 256 (Gemini B5 delta 2 artifact). The
+    // pill pair now keeps 50px of air (10px at 256) and
+    // neither keycap sits over the halfway line.
     ctx.fillStyle = COLORS.outline;
-    roundRect(ctx, 170, 650, 270, 56, 10);
+    roundRect(ctx, 144, 650, 282, 56, 10);
     ctx.fill();
     ctx.strokeStyle = "rgba(255,246,224,0.55)";
     ctx.lineWidth = 3;
     ctx.stroke();
+    drawKeycap(ctx, 158, 655, 48, 46, "J", true);
     ctx.fillStyle = COLORS.accent;
     ctx.font = "800 50px Arial, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("PASS ×" + state.passChain, 290, 678);
-    drawKeycap(ctx, 392, 657, 44, 42, "J", true);
+    ctx.fillText("PASS ×" + state.passChain, 316, 678);
   }
   if (state.pressing && state.phase === "play") {
     // No banner: the formation pill below already carries the state, and a
@@ -1544,9 +1562,11 @@ function drawFormations(ctx, state, ui) {
   // type (~7.3px cap ink at 256; the 26px badge measured
   // ~5px) and a number keycap (1/2/3 select the formation)
   // fits at its left end. Pips step up to r7 so the
-  // active/inactive states separate at judge scale.
+  // active/inactive states separate at judge scale. Badge
+  // starts at x476 so the PASS pill pair keeps 50px of air
+  // (10px at 256) with no keycap over the halfway line.
   const w = 384;
-  const x = 448;
+  const x = 476;
   ctx.textBaseline = "middle";
   ctx.fillStyle = COLORS.accent;
   roundRect(ctx, x, 650, w, 56, 10);
@@ -1554,7 +1574,7 @@ function drawFormations(ctx, state, ui) {
   ctx.strokeStyle = COLORS.outline;
   ctx.lineWidth = 3;
   ctx.stroke();
-  drawKeycap(ctx, x + 14, 657, 40, 42, String(activeIdx + 1), false);
+  drawKeycap(ctx, x + 14, 655, 46, 46, String(activeIdx + 1), false);
   ctx.fillStyle = COLORS.outline;
   ctx.font = "900 46px Arial, sans-serif";
   ctx.textAlign = "center";
