@@ -150,7 +150,7 @@ PASS [P8] capture hash logged (cover) — tick=1156 hash=bd745640
 PASS [P8] capture hash logged (shape) — tick=7139 hash=43c8b323
 PASS [P8] capture hash logged (goal) — tick=7477 hash=f36092de
 PASS [P8] capture hash logged (fulltime) — tick=9854 hash=a6d4489e
-PASS [P8] main.ts double-run writes identical bytes — dossier=1128092B screenshots=4
+PASS [P8] main.ts double-run writes identical bytes — dossier=1125880B screenshots=4
 ----
 checks=153 failures=0
 ALL PROBES PASS

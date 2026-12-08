@@ -479,9 +479,22 @@ def main():
     title_ink = [b[1] - b[0] + 1 for b in title_bands[:2]]
     title_gap = (title_bands[1][0] - title_bands[0][1] - 1) if len(title_bands) >= 2 else 0
     title_bottom = title_bands[1][1] if len(title_bands) >= 2 else 999
-    l1d = find_dot_run2(cover, 16, 140, 185)
-    l2d = find_dot_run2(cover, 27, 80, 104)
-    l2d2 = find_dot_run2(cover, 27, 146, 172)
+    # Dot probe rows derive from the measured line bands:
+    # scan band rows (dot centre sits ~2 rows below the ink
+    # midpoint) so locator rows track layout trims.
+    def find_dot_in_band(band, x0, x1):
+        if not band:
+            return None
+        mid = (band[0] + band[1]) // 2
+        for y in [mid + 2, mid + 1, mid + 3, mid, mid - 1]:
+            if band[0] + 2 <= y <= band[1] - 2:
+                hit = find_dot_run2(cover, y, x0, x1)
+                if hit:
+                    return hit
+        return None
+    l1d = find_dot_in_band(title_bands[0] if title_bands else None, 140, 185)
+    l2d = find_dot_in_band(title_bands[1] if len(title_bands) >= 2 else None, 80, 104)
+    l2d2 = find_dot_in_band(title_bands[1] if len(title_bands) >= 2 else None, 146, 172)
     # Binding gap definition: blank rows from subtitle
     # bottom ink +1 to the first row containing non-pitch
     # ink (disc/ball/line/text), full-width scan. Pitch
@@ -902,7 +915,7 @@ def main():
         ("score", ss_ink(cover, 77, 143, 2, 13, T_TEXT)),
         ("clock", ss_ink(cover, 144, 180, 2, 13, T_GOLD)),
         ("title L1", ss_ink(cover, 70, 190, 11, 21, T_GOLD)),
-        ("title L2", ss_ink(cover, 25, 226, 22, 31, T_TEXT)),
+        ("title L2", ss_ink(cover, 25, 226, 19, 29, T_TEXT)),
         ("STAMINA label", ss_ink(shape, 106, 152, 17, 27, T_GOLD)),
         ("stamina HAR pill", ss_ink(shape, 74, 105, 23, 33, T_TEXT)),
         ("stamina FER pill", ss_ink(shape, 151, 182, 23, 33, T_TEXT)),
