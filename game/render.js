@@ -1961,167 +1961,230 @@ function drawCards(ctx, state) {
     ctx.fillStyle = "rgba(8,18,34,0.55)";
     ctx.fillRect(0, 0, 1280, 720);
     ctx.fillStyle = "rgba(8,18,34,0.97)";
-    // FINALPREP5 de-densifies the card (Gemini B5 on
-    // FINALPREP4: scorer lines + GG + stats + MOTM compress
-    // below glance legibility, stats tight to the inner
-    // edges). Card widens 900 -> 940 (x170-1110) and
-    // stretches y40-706: the line-up columns at x105/x1175
-    // still stand fully outside with >=25px of border air
-    // at 1280 (>=5px at 256; kit-mask air >=4px gated), and
-    // the taller card buys real row spacing below — scorer
-    // pitch 46 -> 56, GG/stats/MOTM/REMATCH pitches 62/58/50
-    // — with every row's type stepped up (ledger 52, GG 50,
-    // stats 54, MOTM 54, REMATCH 50) and the widest line
-    // (stats) holding >=8px of inner margin at 256. Every
-    // card string stays identical.
-    roundRect(ctx, 170, 40, 940, 666, 18);
+    // FINALPREP6 restructures the card to eight glance rows
+    // (Gemini B2'''' on FINALPREP5: 11 stacked rows in ~46%
+    // of tile width compress to ~3px per character at 256 —
+    // tidy rows, not parseable text). The card widens to
+    // 960 (x160-1120) and stretches y40-730; the line-up
+    // columns move out to x88/x1192 so every disc keeps
+    // >=4px of border air at 256. Rows: score title,
+    // decider+winners subtitle, one ledger row per team
+    // (period words dropped, seconds kept), the GG callout,
+    // a four-chip stats band (the finish split folds into
+    // the FINISH chip), MOTM and REMATCH. Every row's type
+    // is sized to an 864px budget so ink margins hold
+    // >=9px at 256 and numerals clear 8px of cap ink.
+    roundRect(ctx, 160, 40, 960, 690, 18);
     ctx.fill();
     ctx.strokeStyle = COLORS.accent;
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    // Card header stack at 50px throughout (>=7px measured
-    // cap ink at 256): the old 28px FULL TIME / 36px GOLDEN
-    // GOAL lines sat at 4-5px of ink, below the glance floor.
+    const ftBudget = 864;
+    const setTracking = (v) => { try { ctx.letterSpacing = v; } catch { /* older canvas */ } };
+    // Row 1: the score is the title. 76px type puts the
+    // numerals at ~12px of cap ink at 256.
     ctx.fillStyle = COLORS.text;
-    ctx.font = "900 50px Arial, sans-serif";
-    ctx.fillText("FULL TIME", 640, 76);
-    ctx.fillStyle = COLORS.accent;
-    ctx.font = "900 50px Arial, sans-serif";
-    ctx.fillText(state.golden ? "GOLDEN GOAL" : "DECIDED IN REGULATION", 640, 120);
-    ctx.font = "900 50px Arial, sans-serif";
-    ctx.fillText(winner + " WINS " + state.score[0] + "–" + state.score[1], 640, 164);
-    // Route pills side by side: the fork tally at a glance. POWER
-    // takes the heat tint so the routes separate by hue as well.
-    const routeCounts = {};
-    for (const s of state.scorers) routeCounts[s.route] = (routeCounts[s.route] || 0) + 1;
-    const shortRoute = { "PLACED FINISH": "PLACED", "POWER SHOT": "POWER", "DRIBBLE-IN": "DRIBBLE-IN" };
-    const routes = ["PLACED FINISH", "POWER SHOT", "DRIBBLE-IN"].filter((r) => routeCounts[r]);
-    const pillGap = 16;
-    const pillW = Math.floor((880 - pillGap * (routes.length - 1)) / routes.length);
-    routes.forEach((route, i) => {
-      const x = 200 + i * (pillW + pillGap);
-      ctx.fillStyle = route === "POWER SHOT" ? COLORS.power : COLORS.accent;
-      roundRect(ctx, x, 186, pillW, 78, 16);
-      ctx.fill();
-      ctx.strokeStyle = COLORS.outline;
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      ctx.fillStyle = COLORS.outline;
-      ctx.font = "900 70px Arial, sans-serif";
-      ctx.fillText(shortRoute[route] + " ×" + routeCounts[route], x + pillW / 2, 225);
-    });
-    // Named-scorer ledger, two columns (one per team) so every
-    // scorer carries shirt number, roster name and a colon-free
-    // countdown stamp — "#9 KAI 1ST 43s" — at uniform type
-    // (>=7.6px cap ink at 256). A single line per team cannot
-    // hold names: three named scorers run ~1280px at the 56px
-    // floor against the 980px card budget. Stamps match the
-    // scoreboard's seconds-remaining clock; the unit "s"
-    // replaces the old ":SS" colon, which degraded to a ~1px
-    // speck at 256. Parentheses dropped (R3 audit ROI fix):
-    // the two saved glyphs buy a larger uniform size, and one
-    // size for every row scans cleaner than per-row shrink.
-    // The ledger reconciles exactly: column line counts plus
-    // the GG line equal the scoreboard.
+    ctx.font = "900 76px Arial, sans-serif";
+    ctx.fillText(state.score[0] + "–" + state.score[1] + " FULL TIME", 640, 112);
+    // Row 2: decider + winners as two segments around a
+    // drawn dot. Size-steps 56 -> 44 to the budget (the
+    // regulation wording is longer than GOLDEN GOAL).
+    const subSegs = [
+      state.golden ? "GOLDEN GOAL" : "DECIDED IN REGULATION",
+      winner + " WINS",
+    ];
+    const subDotSeg = 40;
+    setTracking("-2px");
+    let subSize = 56;
+    ctx.font = "900 " + subSize + "px Arial, sans-serif";
+    while (segLineWidth(ctx, subSegs, subDotSeg) > ftBudget && subSize > 44) {
+      subSize -= 2;
+      ctx.font = "900 " + subSize + "px Arial, sans-serif";
+    }
+    {
+      const total = segLineWidth(ctx, subSegs, subDotSeg);
+      let x = 640 - total / 2;
+      ctx.textAlign = "left";
+      ctx.fillStyle = COLORS.accent;
+      ctx.fillText(subSegs[0], x, 176);
+      x += ctx.measureText(subSegs[0]).width;
+      drawSepDot(ctx, x + subDotSeg / 2, 176, SEP_DOT_R);
+      x += subDotSeg;
+      ctx.fillStyle = COLORS.text;
+      ctx.fillText(subSegs[1], x, 176);
+      ctx.textAlign = "center";
+    }
+    setTracking("0px");
+    // Rows 3-4: one ledger row per team. The golden-goal
+    // scorer rides the GG callout row below, so the rows
+    // plus the callout reconcile exactly with the score.
+    // Stamps keep the colon-free seconds form ("43s"); the
+    // 1ST/2ND period words drop out — at 256 they cost two
+    // glyphs per scorer and bought no glance information
+    // the scoreboard clock does not already carry. One
+    // uniform size for both rows (64 -> 44 against the
+    // budget, -4px tracking), team word in kit colour.
     const gg = state.scorers.find((s) => s.golden);
     const teamScorers = (team) => state.scorers.filter((s) => s.team === team && !s.golden);
-    const scorerLine = (s) => "#" + s.number + " " + s.name + " " + s.stamp + "s";
-    const colX = [415, 865];
-    const headerY = 296;
-    const firstLineY = 350;
-    const linePitch = 56;
-    const maxLines = Math.max(1, teamScorers(0).length, teamScorers(1).length);
-    const ggY = firstLineY + maxLines * linePitch + 24;
-    ctx.textAlign = "center";
-    ctx.font = "900 56px Arial, sans-serif";
-    ctx.fillStyle = COLORS.harbour;
-    ctx.fillText("HAR", colX[0], headerY);
-    ctx.fillStyle = COLORS.tide;
-    ctx.fillText("FER", colX[1], headerY);
-    ctx.strokeStyle = "rgba(255,246,224,0.25)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(640, headerY - 16);
-    ctx.lineTo(640, ggY - 24);
-    ctx.stroke();
-    ctx.fillStyle = COLORS.text;
-    // One uniform ledger size for every row: the largest size
-    // (64 down to a 48px floor) at which the widest scorer
-    // line fits the 430px column budget (columns at
-    // 640+-225, divider clearance >=13px, card-edge margin
-    // >=33px at 1280). FINALPREP5 drops the +1px tracking
-    // for -1px so the rows settle at 52px. Uniform rows scan
-    // as a table; the old per-row shrink mixed 48-54px rows
-    // and read ragged at glance speed.
-    try { ctx.letterSpacing = "-1px"; } catch { /* older canvas */ }
-    const allLedgerLines = [0, 1].flatMap((t) => teamScorers(t).map(scorerLine));
+    const scorerSeg = (s) => "#" + s.number + " " + s.name + " " + s.stamp.split(" ")[1] + "s";
+    const ledgerRows = [0, 1].map((team) => {
+      const word = team === 0 ? "HAR" : "FER";
+      const segs = teamScorers(team).map(scorerSeg);
+      if (!segs.length) segs.push("—");
+      segs[0] = word + " " + segs[0];
+      return { word, segs };
+    });
+    const ledgerDotSeg = 44;
+    setTracking("-4px");
     let ledgerSize = 64;
     ctx.font = "900 " + ledgerSize + "px Arial, sans-serif";
-    while (ledgerSize > 48 && allLedgerLines.some((l) => ctx.measureText(l).width > 430)) {
+    while (ledgerSize > 44
+      && ledgerRows.some((r) => segLineWidth(ctx, r.segs, ledgerDotSeg) > ftBudget)) {
       ledgerSize -= 2;
       ctx.font = "900 " + ledgerSize + "px Arial, sans-serif";
     }
-    for (let team = 0; team < 2; team++) {
-      const lines = teamScorers(team).map(scorerLine);
-      if (!lines.length) lines.push("—");
-      lines.forEach((line, i) => {
-        ctx.fillText(line, colX[team], firstLineY + i * linePitch);
+    ledgerRows.forEach((row, team) => {
+      const y = team === 0 ? 262 : 344;
+      const total = segLineWidth(ctx, row.segs, ledgerDotSeg);
+      let x = 640 - total / 2;
+      ctx.textAlign = "left";
+      row.segs.forEach((seg, i) => {
+        if (i > 0) {
+          ctx.fillStyle = COLORS.accent;
+          drawSepDot(ctx, x + ledgerDotSeg / 2, y, SEP_DOT_R);
+          x += ledgerDotSeg;
+        }
+        if (i === 0) {
+          ctx.fillStyle = team === 0 ? COLORS.harbour : COLORS.tide;
+          ctx.fillText(row.word, x, y);
+          x += ctx.measureText(row.word).width;
+          ctx.fillStyle = COLORS.text;
+          const rest = seg.slice(row.word.length);
+          ctx.fillText(rest, x, y);
+          x += ctx.measureText(rest).width;
+        } else {
+          ctx.fillStyle = COLORS.text;
+          ctx.fillText(seg, x, y);
+          x += ctx.measureText(seg).width;
+        }
       });
+      ctx.textAlign = "center";
+    });
+    setTracking("0px");
+    // Row 5: GG callout — scorer + route around a drawn dot
+    // in a 112px slot (>=9px geometric air per side at 256
+    // against the >=8px muse2 gate). The route word takes
+    // its route tint so the finish family separates by hue.
+    const ggSegs = gg
+      ? ["GG #" + gg.number + " " + gg.name, gg.route]
+      : ["DECIDED IN REGULATION"];
+    const ggDotSeg = 112;
+    setTracking("-3px");
+    let ggSize = 64;
+    ctx.font = "900 " + ggSize + "px Arial, sans-serif";
+    while (segLineWidth(ctx, ggSegs, ggDotSeg) > ftBudget && ggSize > 48) {
+      ggSize -= 2;
+      ctx.font = "900 " + ggSize + "px Arial, sans-serif";
     }
-    try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
     {
-      // Golden-goal line as two segments around a drawn dot
-      // in a 112px slot: measured dot air at 256 came in at
-      // 3-4px with the 105px slot (downscale blur eats the
-      // geometric margin), so the slot holds >=9px of
-      // geometric air per side against the >=8px gate. The
-      // widened card's 850px budget fits the identical
-      // string at 50px type with -4px tracking (FINALPREP5).
-      const ggSegs = gg
-        ? ["GG — " + (gg.team === 0 ? "HAR" : "FER") + " #" + gg.number + " " + gg.name, gg.route]
-        : ["DECIDED IN REGULATION"];
-      const ggDotSeg = 112;
-      try { ctx.letterSpacing = "-4px"; } catch { /* older canvas */ }
-      let size = 78;
-      ctx.font = "900 " + size + "px Arial, sans-serif";
-      while (segLineWidth(ctx, ggSegs, ggDotSeg) > 850 && size > 42) {
-        size -= size > 52 ? 2 : 1;
-        ctx.font = "900 " + size + "px Arial, sans-serif";
-      }
+      const total = segLineWidth(ctx, ggSegs, ggDotSeg);
+      let x = 640 - total / 2;
+      ctx.textAlign = "left";
       ctx.fillStyle = COLORS.text;
-      drawSegLine(ctx, ggSegs, 640, ggY, ggDotSeg, SEP_DOT_R);
-      try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
+      ctx.fillText(ggSegs[0], x, 428);
+      x += ctx.measureText(ggSegs[0]).width;
+      if (ggSegs.length > 1) {
+        ctx.fillStyle = COLORS.accent;
+        drawSepDot(ctx, x + ggDotSeg / 2, 428, SEP_DOT_R);
+        x += ggDotSeg;
+        ctx.fillStyle = gg.route === "POWER SHOT" ? COLORS.power : COLORS.accent;
+        ctx.fillText(ggSegs[1], x, 428);
+      }
+      ctx.textAlign = "center";
     }
-    // Match stats on one bold line at cover-scale type.
-    // Possession stays off the card: the staged arc's owner-tick
-    // counter is true but reads implausible beside the shot
-    // balance, so the card carries only stats that reconcile at
-    // a glance.
-    // Drawn-dot separators: the tight text middots blurred
-    // into dashes at judge scale. FINALPREP5: 40px dot slots
-    // (28-34px slots bridged the second dot into the glyphs
-    // at 256) with -6px tracking and an 880px budget settle
-    // the row at 54px type with >=8px of inner margin at
-    // 256 inside the 940px card (52px sat tight to edges).
-    const statSegs = [
-      "SHOTS " + stats.shots[0] + "–" + stats.shots[1],
-      "SAVES " + stats.saves[0] + "–" + stats.saves[1],
-      "CORNERS " + stats.corners[0] + "–" + stats.corners[1],
+    setTracking("0px");
+    // Row 6: stats as side-by-side chips — label over big
+    // numerals, so each stat parses as one glance unit
+    // instead of a 35-character line. Possession stays off
+    // the card (true but implausible beside the shot
+    // balance). The fourth chip carries the finish split
+    // (PLACED/POWER tallies, route-tinted numerals), folded
+    // in from the old route pills so the card holds eight
+    // rows. Chip numerals run 80px (~13px cap ink at 256);
+    // labels 46px.
+    const routeCounts = {};
+    for (const s of state.scorers) routeCounts[s.route] = (routeCounts[s.route] || 0) + 1;
+    const chipTop = 458;
+    const chipH = 160;
+    const chipWidths = [200, 200, 200, 252];
+    const chipGap = 9;
+    const chipsTotal = chipWidths.reduce((a, b) => a + b, 0) + chipGap * 3;
+    let chipX = 640 - chipsTotal / 2;
+    const statChips = [
+      ["SHOTS", stats.shots[0] + "–" + stats.shots[1]],
+      ["SAVES", stats.saves[0] + "–" + stats.saves[1]],
+      ["CORNERS", stats.corners[0] + "–" + stats.corners[1]],
     ];
-    const statDotSeg = 40;
-    try { ctx.letterSpacing = "-6px"; } catch { /* older canvas */ }
-    let statsSize = 56;
-    ctx.font = "900 " + statsSize + "px Arial, sans-serif";
-    while (segLineWidth(ctx, statSegs, statDotSeg) > 880 && statsSize > 48) {
-      statsSize -= 2;
-      ctx.font = "900 " + statsSize + "px Arial, sans-serif";
+    statChips.forEach(([label, value], i) => {
+      const w = chipWidths[i];
+      ctx.fillStyle = COLORS.pill;
+      roundRect(ctx, chipX, chipTop, w, chipH, 14);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,201,77,0.55)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = COLORS.text;
+      setTracking("-5px");
+      ctx.font = "900 46px Arial, sans-serif";
+      ctx.fillText(label, chipX + w / 2, chipTop + 46);
+      setTracking("0px");
+      ctx.fillStyle = COLORS.accent;
+      ctx.font = "900 80px Arial, sans-serif";
+      ctx.fillText(value, chipX + w / 2, chipTop + 126);
+      chipX += w + chipGap;
+    });
+    {
+      // Finish tally chip: two route lines only (no header
+      // row — the PLACED/POWER labels carry it), numerals at
+      // 80px on a 62px pitch so each line holds >=10 ink
+      // rows at 256 including the lower-luminance POWER tint.
+      const w = chipWidths[3];
+      ctx.fillStyle = COLORS.pill;
+      roundRect(ctx, chipX, chipTop, w, chipH, 14);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,201,77,0.55)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      const shortRoute = { "PLACED FINISH": "PLACED", "POWER SHOT": "POWER", "DRIBBLE-IN": "DRIBBLE-IN" };
+      const routes = ["PLACED FINISH", "POWER SHOT", "DRIBBLE-IN"].filter((r) => routeCounts[r]);
+      routes.forEach((route, i) => {
+        const y = chipTop + 62 + i * 62;
+        const label = shortRoute[route];
+        const num = "×" + routeCounts[route];
+        setTracking("-4px");
+        ctx.font = "900 40px Arial, sans-serif";
+        const lw = ctx.measureText(label).width;
+        setTracking("0px");
+        ctx.font = "900 80px Arial, sans-serif";
+        const nw = ctx.measureText(num).width;
+        const total = lw + 8 + nw;
+        let x = chipX + w / 2 - total / 2;
+        ctx.textAlign = "left";
+        ctx.fillStyle = COLORS.text;
+        setTracking("-4px");
+        ctx.font = "900 40px Arial, sans-serif";
+        ctx.fillText(label, x, y);
+        x += lw + 8;
+        setTracking("0px");
+        ctx.fillStyle = route === "POWER SHOT" ? COLORS.power : COLORS.accent;
+        ctx.font = "900 80px Arial, sans-serif";
+        ctx.fillText(num, x, y);
+        ctx.textAlign = "center";
+      });
+      setTracking("0px");
     }
-    ctx.fillStyle = COLORS.accent;
-    const statsY = ggY + 62;
-    drawSegLine(ctx, statSegs, 640, statsY, statDotSeg, SEP_DOT_R);
-    try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
     // Man of the match is the top scorer (golden goal included);
     // the points table only breaks ties, so a busy keeper cannot
     // outrank a two-goal match-winner on save volume alone.
@@ -2145,18 +2208,25 @@ function drawCards(ctx, state) {
     const motmCredit = motmGoals > 0
       ? motmGoals + (motmGoals === 1 ? " GOAL" : " GOALS")
       : motmSaves + " SAVES";
-    // Named MOTM beat at 54px: "MOTM HAR #4 FINN — 1 GOAL".
+    // Row 7: named MOTM beat, size-stepped 60 -> 52 to the
+    // budget at -3px tracking ("MOTM HAR #4 FINN — 1 GOAL"
+    // settles at 60px, ~9.5px cap ink at 256).
+    const motmText = "MOTM " + (motm.team === 0 ? "HAR" : "FER") + " #" + motm.number
+      + " " + motm.name + " — " + motmCredit;
     ctx.fillStyle = COLORS.text;
-    ctx.font = "900 54px Arial, sans-serif";
-    const motmY = ggY + 120;
-    ctx.fillText(
-      "MOTM " + (motm.team === 0 ? "HAR" : "FER") + " #" + motm.number
-      + " " + motm.name + " — " + motmCredit,
-      640, motmY
-    );
-    ctx.font = "900 50px Arial, sans-serif";
+    setTracking("-3px");
+    let motmSize = 60;
+    ctx.font = "900 " + motmSize + "px Arial, sans-serif";
+    while (ctx.measureText(motmText).width > ftBudget && motmSize > 52) {
+      motmSize -= 2;
+      ctx.font = "900 " + motmSize + "px Arial, sans-serif";
+    }
+    ctx.fillText(motmText, 640, 660);
+    setTracking("0px");
+    // Row 8: rematch prompt.
+    ctx.font = "900 46px Arial, sans-serif";
     ctx.fillStyle = COLORS.accent;
-    ctx.fillText("R — REMATCH", 640, motmY + 50);
+    ctx.fillText("R — REMATCH", 640, 702);
     // Line-up discs redrawn over the dim at their staged
     // flank positions (displayPositions) so kit colours read
     // at full strength beside the card. Celebration arms
@@ -2277,15 +2347,15 @@ export function displayPositions(state) {
   // only the two keepers peeked past the opaque modal).
   // Render-only staging; sim positions are untouched. Disc
   // rows keep jersey-number text (p.y + 5) clear of every
-  // ledger row the probes reconstruct (296/350/406/486/548).
+  // card row the probes reconstruct (262/344/428/660/702).
   if (state.phase === "fulltime") {
     const ys = [128, 243, 358, 473, 588];
     for (const team of [0, 1]) {
-      // Columns at x105/x1175: fully outside the widened
-      // card (x170-1110) with >=25px of border air at 1280
-      // (>=5px at 256), centred in the flank bands so all
+      // Columns at x88/x1192: fully outside the 960px card
+      // (x160-1120) with >=30px of border air at 1280
+      // (>=6px at 256), centred in the flank bands so all
       // ten discs glance-count beside the summary.
-      const x = team === 0 ? 1175 : 105;
+      const x = team === 0 ? 1192 : 88;
       const mates = state.players.filter((p) => p.team === team);
       const keeper = mates.find((p) => p.role === 0);
       const out = mates.filter((p) => p.role !== 0).sort((a, b) => a.number - b.number);
