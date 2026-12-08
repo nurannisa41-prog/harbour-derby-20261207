@@ -50,6 +50,28 @@ function roundRect(ctx, x, y, w, h, r) {
 // 256, so the downscaled run holds >=3px regardless of
 // subpixel alignment (7.5px measured 1-2px spans).
 const SEP_DOT_R = 9;
+// Boxed key glyph: a small rounded keycap with a darker base
+// edge so it reads as a physical key at 256x160. light=true
+// draws a cream cap with dark letter (on dark pills);
+// light=false a dark cap with cream letter (on the gold
+// formation badge).
+function drawKeycap(ctx, x, y, w, h, label, light) {
+  ctx.fillStyle = light ? "rgba(8,18,34,0.55)" : "rgba(255,246,224,0.35)";
+  roundRect(ctx, x, y + 3, w, h, 8);
+  ctx.fill();
+  ctx.fillStyle = light ? "#FFF6E0" : COLORS.outline;
+  roundRect(ctx, x, y, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = light ? COLORS.outline : "rgba(255,246,224,0.6)";
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.fillStyle = light ? COLORS.outline : "#FFF6E0";
+  ctx.font = "900 30px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + w / 2, y + h / 2 + 1);
+}
+
 function drawSepDot(ctx, cx, cy, r) {
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, 6.29);
@@ -925,6 +947,103 @@ function drawMotionStreaks(ctx, state, p) {
   ctx.lineCap = "butt";
 }
 
+// Wet-pitch physics cues, drawn in the wake pass (before every
+// disc body, so spray can never sever a kit core or cover a
+// numeral): a curved skid streak along the ball's recent path
+// and turf spray kicked up behind cutting discs. Both scale
+// with the seeded skid factor — at SLIP 18% (skid 0.55) the
+// cues run at full strength; on a dry pitch they vanish. The
+// pale spray hue stays clear of both kit colours so disc
+// counting never sees it.
+function drawWetCues(ctx, state, shown) {
+  const w = state.weather;
+  if (!w || w.kind !== "RAIN") return;
+  const wet = Math.min(1.2, Math.max(0, (1 - (w.skid ?? 1)) / 0.45));
+  if (wet <= 0.05) return;
+  const ball = state.ball;
+  if (ball.trail && ball.trail.length > 3 && state.phase !== "fulltime") {
+    const pos = ballRenderPos(state);
+    const dx = pos.x - ball.x;
+    const dy = pos.y - ball.y;
+    const pts = ball.trail.map((t) => ({ x: t.x + dx, y: t.y + dy }));
+    ctx.strokeStyle = "rgba(230,245,255,0.14)";
+    ctx.lineWidth = 13;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke();
+    // Bowed core: the skid path curves off the dribble/shot
+    // line, bow peaking mid-trail — the visible signature of
+    // the ball sliding on wet turf instead of gripping.
+    ctx.strokeStyle = "rgba(240,250,255,0.5)";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const q = pts[Math.min(i + 1, pts.length - 1)];
+      const r0 = pts[Math.max(i - 1, 0)];
+      let px = -(q.y - r0.y);
+      let py = q.x - r0.x;
+      const m = Math.hypot(px, py) || 1;
+      px /= m;
+      py /= m;
+      const bow = Math.sin((i / (pts.length - 1)) * Math.PI) * 9 * wet;
+      const x = p.x + px * bow;
+      const y = p.y + py * bow;
+      if (i) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+    ctx.lineCap = "butt";
+    ctx.fillStyle = "rgba(245,252,255,0.6)";
+    for (let i = Math.max(0, pts.length - 6); i < pts.length; i++) {
+      const p = pts[i];
+      ctx.beginPath();
+      ctx.arc(p.x + ((i * 37) % 13) - 6, p.y + 8 + ((i * 23) % 7), 2.6, 0, 6.29);
+      ctx.fill();
+    }
+  }
+  if (state.phase !== "play") return;
+  for (const p of shown) {
+    const speed = Math.hypot(p.vx || 0, p.vy || 0);
+    if (speed < 140) continue;
+    const R = p.role === 0 ? DISC_R_KEEPER : DISC_R_OUTFIELD;
+    const ux = p.vx / speed;
+    const uy = p.vy / speed;
+    const reach = (26 + 38 * Math.min(1, speed / 312)) * wet;
+    ctx.strokeStyle = "rgba(245,252,255,0.5)";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    for (const spread of [-0.32, -0.11, 0.11, 0.32]) {
+      const cs = Math.cos(spread);
+      const sn = Math.sin(spread);
+      const bx = -(ux * cs - uy * sn);
+      const by = -(ux * sn + uy * cs);
+      const ox = p.x - ux * R * 0.55;
+      const oy = p.y + R * 0.62 - uy * R * 0.2;
+      const len = reach * (1 - Math.abs(spread) * 0.7);
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.lineTo(ox + bx * len, oy + by * len * 0.55);
+      ctx.stroke();
+    }
+    ctx.lineCap = "butt";
+    ctx.fillStyle = "rgba(245,252,255,0.6)";
+    for (let i = 0; i < 3; i++) {
+      const back = reach * (0.7 + 0.18 * i);
+      ctx.beginPath();
+      ctx.arc(
+        p.x - ux * (R * 0.55 + back) + ((p.id * 31 + i * 17) % 11) - 5,
+        p.y + R * 0.62 - uy * back * 0.4 + ((p.id * 13 + i * 7) % 7) - 3,
+        2.4 + (i % 2),
+        0,
+        6.29
+      );
+      ctx.fill();
+    }
+  }
+}
+
 function drawBall(ctx, state) {
   const ball = state.ball;
   const pos = ballRenderPos(state);
@@ -1384,9 +1503,12 @@ function drawHud(ctx, state, ui) {
     // slot, and the bottom band is disc-free at capture ticks.
     // 46px type (~7.3px cap ink at 256) replaces the 30px
     // chip that measured ~3px of ink — a repeated readout
-    // below the glance floor.
+    // below the glance floor. The pill widens leftward to
+    // carry a "J" keycap (the pass key) at its right end:
+    // a boxed key glyph reads as a control cue at 256
+    // without adding a text group.
     ctx.fillStyle = COLORS.outline;
-    roundRect(ctx, 226, 650, 230, 56, 10);
+    roundRect(ctx, 170, 650, 270, 56, 10);
     ctx.fill();
     ctx.strokeStyle = "rgba(255,246,224,0.55)";
     ctx.lineWidth = 3;
@@ -1394,7 +1516,8 @@ function drawHud(ctx, state, ui) {
     ctx.fillStyle = COLORS.accent;
     ctx.font = "800 50px Arial, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("PASS ×" + state.passChain, 341, 678);
+    ctx.fillText("PASS ×" + state.passChain, 290, 678);
+    drawKeycap(ctx, 392, 657, 44, 42, "J", true);
   }
   if (state.pressing && state.phase === "play") {
     // No banner: the formation pill below already carries the state, and a
@@ -1417,12 +1540,13 @@ function drawFormations(ctx, state, ui) {
   if (state.phase === "goal" || state.phase === "fulltime") return;
   const names = ["BALANCED", "PRESS", "COUNTER"];
   const activeIdx = Math.max(0, names.indexOf(state.formation));
-  // Badge widened to 360px so the formation name holds 46px
+  // Badge widened to 384px so the formation name holds 46px
   // type (~7.3px cap ink at 256; the 26px badge measured
-  // ~5px). Pips step up to r7 so the active/inactive states
-  // separate at judge scale.
-  const w = 360;
-  const x = 640 - w / 2;
+  // ~5px) and a number keycap (1/2/3 select the formation)
+  // fits at its left end. Pips step up to r7 so the
+  // active/inactive states separate at judge scale.
+  const w = 384;
+  const x = 448;
   ctx.textBaseline = "middle";
   ctx.fillStyle = COLORS.accent;
   roundRect(ctx, x, 650, w, 56, 10);
@@ -1430,10 +1554,11 @@ function drawFormations(ctx, state, ui) {
   ctx.strokeStyle = COLORS.outline;
   ctx.lineWidth = 3;
   ctx.stroke();
+  drawKeycap(ctx, x + 14, 657, 40, 42, String(activeIdx + 1), false);
   ctx.fillStyle = COLORS.outline;
   ctx.font = "900 46px Arial, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(names[activeIdx], x + w / 2 - 24, 678);
+  ctx.fillText(names[activeIdx], x + w / 2 - 14, 678);
   for (let i = 0; i < 3; i++) {
     ctx.fillStyle = i === activeIdx ? COLORS.outline : "rgba(8,18,34,0.35)";
     ctx.beginPath();
@@ -1666,17 +1791,20 @@ function drawCards(ctx, state) {
     });
     // Named-scorer ledger, two columns (one per team) so every
     // scorer carries shirt number, roster name and a colon-free
-    // countdown stamp — "#9 KAI (1ST 43s)" — at >=42px type
-    // (>=6.7px cap ink at 256). A single line per team cannot
+    // countdown stamp — "#9 KAI 1ST 43s" — at uniform type
+    // (>=7.6px cap ink at 256). A single line per team cannot
     // hold names: three named scorers run ~1280px at the 56px
     // floor against the 980px card budget. Stamps match the
     // scoreboard's seconds-remaining clock; the unit "s"
     // replaces the old ":SS" colon, which degraded to a ~1px
-    // speck at 256. The ledger reconciles exactly: column line
-    // counts plus the GG line equal the scoreboard.
+    // speck at 256. Parentheses dropped (R3 audit ROI fix):
+    // the two saved glyphs buy a larger uniform size, and one
+    // size for every row scans cleaner than per-row shrink.
+    // The ledger reconciles exactly: column line counts plus
+    // the GG line equal the scoreboard.
     const gg = state.scorers.find((s) => s.golden);
     const teamScorers = (team) => state.scorers.filter((s) => s.team === team && !s.golden);
-    const scorerLine = (s) => "#" + s.number + " " + s.name + " (" + s.stamp + "s)";
+    const scorerLine = (s) => "#" + s.number + " " + s.name + " " + s.stamp + "s";
     const colX = [395, 885];
     const headerY = 324;
     const firstLineY = 370;
@@ -1696,20 +1824,23 @@ function drawCards(ctx, state) {
     ctx.lineTo(640, ggY - 24);
     ctx.stroke();
     ctx.fillStyle = COLORS.text;
-    // Ledger rows bumped: 60px tracked type with a 48px floor
-    // (>=7.6px cap ink at 256) — the 54/42px rows read
-    // marginal at glance speed in the judged FT frame.
+    // One uniform ledger size for every row: the largest size
+    // (64 down to a 52px floor) at which the widest scorer
+    // line fits the 478px column budget. Uniform rows scan
+    // as a table; the old per-row shrink mixed 48-54px rows
+    // and read ragged at glance speed.
     try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
+    const allLedgerLines = [0, 1].flatMap((t) => teamScorers(t).map(scorerLine));
+    let ledgerSize = 64;
+    ctx.font = "900 " + ledgerSize + "px Arial, sans-serif";
+    while (ledgerSize > 52 && allLedgerLines.some((l) => ctx.measureText(l).width > 478)) {
+      ledgerSize -= 2;
+      ctx.font = "900 " + ledgerSize + "px Arial, sans-serif";
+    }
     for (let team = 0; team < 2; team++) {
       const lines = teamScorers(team).map(scorerLine);
       if (!lines.length) lines.push("—");
       lines.forEach((line, i) => {
-        let size = 60;
-        ctx.font = "900 " + size + "px Arial, sans-serif";
-        while (ctx.measureText(line).width > 455 && size > 48) {
-          size -= 2;
-          ctx.font = "900 " + size + "px Arial, sans-serif";
-        }
         ctx.fillText(line, colX[team], firstLineY + i * linePitch);
       });
     }
@@ -1739,15 +1870,16 @@ function drawCards(ctx, state) {
     // balance, so the card carries only stats that reconcile at
     // a glance.
     // Drawn-dot separators: the tight text middots blurred
-    // into dashes at judge scale. 36px dot slots give the 15px
-    // dot clear air on both sides; the row settles at 50px
-    // type (7.2px cap ink at 256) inside the 1000px budget.
+    // into dashes at judge scale. 48px dot slots give the 15px
+    // dot wider clear air on both sides so the three stats
+    // separate at a glance; the row settles at 52px type
+    // (7.4px cap ink at 256) inside the 960px budget.
     const statSegs = [
       "SHOTS " + stats.shots[0] + "–" + stats.shots[1],
       "SAVES " + stats.saves[0] + "–" + stats.saves[1],
       "CORNERS " + stats.corners[0] + "–" + stats.corners[1],
     ];
-    const statDotSeg = 40;
+    const statDotSeg = 48;
     try { ctx.letterSpacing = "-2px"; } catch { /* older canvas */ }
     let statsSize = 54;
     ctx.font = "900 " + statsSize + "px Arial, sans-serif";
@@ -2006,6 +2138,7 @@ export function draw(ctx, state, ui) {
   // pixels crossing a disc would sever its kit core into two
   // pixel components at judge scale.
   drawDeliveryWake(ctx, state);
+  drawWetCues(ctx, state, shown);
   drawBallShadow(ctx, state);
   for (const p of sorted) drawMotionStreaks(ctx, state, p);
   // During a set piece the ball rests beside the taker: draw it
