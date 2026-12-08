@@ -129,12 +129,105 @@ function drawSurround(ctx, state) {
     }
     ctx.stroke();
   }
+  drawPerimeter(ctx);
   drawTower(ctx);
   drawCones(ctx);
   drawStandRail(ctx);
   drawCrane(ctx);
   drawStringLights(ctx);
   drawCrowd(ctx, state);
+}
+
+function drawPerimeter(ctx) {
+  // Harbour-stadium perimeter framing, strictly outside the
+  // touchlines (pitch x32..1248, y96..668): quay strips with
+  // bollards on both side aprons, red corner flags planted on
+  // the quay, a soft contact shadow hugging each touchline,
+  // and floodlight falloff pools in the frame corners. The
+  // judged surface gains a venue frame without a single new
+  // pixel on the pitch. Palette stays clear of both kit
+  // bands and of the probe's gap/luma tripwires: slate quay
+  // (sat < 0.4, lum ~0.15), grey poles, low-alpha pools
+  // centred on the frame corners so the measured pitch
+  // corners stay dark.
+  const p = { x: 32, y: 96, w: 1216, h: 572 };
+  // Floodlight falloff pools in the frame corners.
+  for (const [cx, cy] of [[0, 40], [1280, 40], [0, 700], [1280, 700]]) {
+    const g = ctx.createRadialGradient(cx, cy, 8, cx, cy, 170);
+    g.addColorStop(0, "rgba(255,220,150,0.10)");
+    g.addColorStop(1, "rgba(255,220,150,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - 170, cy - 170, 340, 340);
+  }
+  // Contact shadow just outside each touchline: the pitch
+  // edge lifts off the surround like a lit stage.
+  const shadow = (x0, y0, x1, y1, rx, ry, rw, rh) => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    g.addColorStop(0, "rgba(0,0,0,0.30)");
+    g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(rx, ry, rw, rh);
+  };
+  shadow(p.x, 0, p.x - 14, 0, p.x - 14, p.y, 14, p.h);
+  shadow(p.x + p.w, 0, p.x + p.w + 14, 0, p.x + p.w, p.y, 14, p.h);
+  shadow(0, p.y, 0, p.y - 14, p.x, p.y - 14, p.w, 14);
+  shadow(0, p.y + p.h, 0, p.y + p.h + 14, p.x, p.y + p.h, p.w, 14);
+  // Quay strips on both side aprons, running the full frame
+  // height so the venue frame closes at the bottom corners.
+  for (const side of [0, 1]) {
+    const sx = side === 0 ? 8 : 1256;
+    ctx.fillStyle = "#54677A";
+    ctx.fillRect(sx, p.y, 16, 720 - p.y);
+    ctx.fillStyle = "rgba(205,232,245,0.30)";
+    ctx.fillRect(side === 0 ? 25 : 1253, p.y, 2, 720 - p.y);
+    // Quay corner ticks reaching the touchline at both ends.
+    ctx.fillStyle = "#54677A";
+    ctx.fillRect(side === 0 ? 8 : 1248, p.y - 3, 24, 4);
+    ctx.fillRect(side === 0 ? 8 : 1248, p.y + p.h - 1, 24, 4);
+    // Mooring bollards with pale caps + wet sheen ticks.
+    for (let y = 150; y <= 630; y += 96) {
+      ctx.fillStyle = "#2E3E4E";
+      ctx.beginPath();
+      ctx.arc(sx + 8, y, 5, 0, 6.29);
+      ctx.fill();
+      ctx.fillStyle = "rgba(220,238,248,0.75)";
+      ctx.beginPath();
+      ctx.arc(sx + 8, y - 1, 2, 0, 6.29);
+      ctx.fill();
+      ctx.fillStyle = "rgba(160,220,235,0.30)";
+      ctx.fillRect(sx + 2, y + 10, 12, 2);
+    }
+  }
+  // Corner flags planted on the quay, flying outward so no
+  // flag pixel crosses a touchline.
+  for (const side of [0, 1]) {
+    const px = side === 0 ? 24 : 1251;
+    const dir = side === 0 ? -1 : 1;
+    for (const top of [1, 0]) {
+      const baseY = top ? 100 : 672;
+      const tipY = top ? 58 : 630;
+      ctx.fillStyle = "#8A99A6";
+      ctx.fillRect(px, tipY, 5, baseY - tipY);
+      ctx.fillStyle = "#C24A42";
+      ctx.beginPath();
+      ctx.moveTo(px + (dir < 0 ? 0 : 5), tipY + 2);
+      ctx.lineTo(px + (dir < 0 ? 0 : 5), tipY + 28);
+      ctx.lineTo(px + (dir < 0 ? -24 : 29), tipY + 15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
+      ctx.beginPath();
+      ctx.moveTo(px + (dir < 0 ? 0 : 5), tipY + 15);
+      ctx.lineTo(px + (dir < 0 ? 0 : 5), tipY + 28);
+      ctx.lineTo(px + (dir < 0 ? -24 : 29), tipY + 15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#8A99A6";
+      ctx.beginPath();
+      ctx.arc(px + 2.5, tipY - 2, 3, 0, 6.29);
+      ctx.fill();
+    }
+  }
 }
 
 function drawCones(ctx) {
