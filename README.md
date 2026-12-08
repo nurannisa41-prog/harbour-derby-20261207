@@ -20,13 +20,19 @@ Pause with P or Esc. Rematch with R on the full-time card.
 ## Match rules
 
 Two 60-second halves with a half-time side swap. If the score is tied at full
-time, golden goal decides it: the next goal wins. Side walls rebound the ball
-(arcade keep-in-play rule). A ball behind the goal outside the posts gives the
-defending keeper a goal kick. No fouls, offside, or set pieces in this version.
+time, golden goal decides it: the next goal wins. A ball over the side line
+restarts as a throw-in, a defender's last touch behind the goal gives a
+corner, and a miss past the posts gives the keeper a goal kick — every
+restart places its taker and the box before play resumes. Keepers dive and
+stretch toward the corners, palming strong shots away for corners. Seeded
+harbour weather (clear, rain, wind) changes grip and drift from match to
+match, and the scoreboard names it on every frame.
 
 Depth comes from shaping moves: completed passes build a PASS chain, pressing
 wins the ball back but drains stamina, and shots can be placed low or powered
-high. The route of a goal is tagged POWER SHOT or PLACED FINISH in the score pill.
+high. Each goal is tagged PLACED FINISH or POWER SHOT, set-piece deliveries
+stay live until received, and the full-time card closes the match with a
+scorer ledger, route counts, shots/saves/corners, and a man of the match.
 
 ## Verification
 
