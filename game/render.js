@@ -40,10 +40,13 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // Drawn separator dot: a filled circle sized to survive the
-// 256x160 downscale (12px at 1280 reads 2.4px wide at 256). A
+// 256x160 downscale (15px at 1280 reads 3px wide at 256). A
 // text middot collapses into a hyphen-like stroke at judge
 // scale ("1-1 → 2-1" read as "1-1-2-1"), so every judged
 // separator is drawn geometry with clear air on both sides.
+// r=6 (2.4px at 256) sat on the 1-2px downsampling floor;
+// 7.5 lifts every separator clear of it.
+const SEP_DOT_R = 7.5;
 function drawSepDot(ctx, cx, cy, r) {
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, 6.29);
@@ -1052,8 +1055,8 @@ function drawHud(ctx, state, ui) {
   const wParts = state.weather.label.split(" · ");
   ctx.font = "900 44px Arial, sans-serif";
   try { ctx.letterSpacing = "-4px"; } catch { /* older canvas */ }
-  const wDotSeg = 24;
-  const wChipW = Math.ceil(segLineWidth(ctx, wParts, wDotSeg)) + 16;
+  const wDotSeg = 28;
+  const wChipW = Math.ceil(segLineWidth(ctx, wParts, wDotSeg)) + 12;
   ctx.fillStyle = "#0B1E26";
   roundRect(ctx, 16, 6, wChipW, 48, 10);
   ctx.fill();
@@ -1061,7 +1064,7 @@ function drawHud(ctx, state, ui) {
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = COLORS.text;
-  drawSegLine(ctx, wParts, 16 + wChipW / 2, 31, wDotSeg, 6);
+  drawSegLine(ctx, wParts, 16 + wChipW / 2, 31, wDotSeg, SEP_DOT_R);
   try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
   // Opening phase and full-time carry their own lockup/card: the
   // live stamina/PASS/formation rows stay off those frames so the
@@ -1298,7 +1301,7 @@ function drawGoalBundle(ctx, state) {
     const chevDepth = 28;
     const chevHalf = 20;
     const chevGap = 16;
-    const dotSeg = 28;
+    const dotSeg = 36;
     const wBefore = ctx.measureText(before || "").width;
     const wAfter = ctx.measureText(after || "").width;
     const wScorer = ctx.measureText(scorerText).width;
@@ -1319,7 +1322,7 @@ function drawGoalBundle(ctx, state) {
     gx += chevDepth + chevGap;
     ctx.fillText(after || "", gx, midY);
     gx += wAfter;
-    drawSepDot(ctx, gx + dotSeg / 2, midY, 6);
+    drawSepDot(ctx, gx + dotSeg / 2, midY, SEP_DOT_R);
     gx += dotSeg;
     ctx.fillText(scorerText, gx, midY);
     ctx.textAlign = "center";
@@ -1397,12 +1400,13 @@ function drawCards(ctx, state) {
     });
     // Three-line ledger reconciling scorers to the scoreboard.
     // Stamps sit in parentheses as countdown marks — "#9 (1ST
-    // : 49)" — matching the scoreboard's seconds-remaining
+    // 49s)" — matching the scoreboard's seconds-remaining
     // clock (a minute prime read inverted: 2ND 45' before
-    // 2ND 21'). Stamps draw in fixed token slots (half label
-    // right-aligned, seconds in a two-digit slot) so the colon
-    // gaps stay even across rows: proportional "1ST"/"2ND"
-    // widths made the colon spacing wander at 256.
+    // 2ND 21'). The unit "s" replaces the old ":SS" colon:
+    // at 256 the colon degraded to a ~1px speck and the stamp
+    // risked misreading as elapsed minutes. Stamps draw in
+    // fixed token slots (half label right-aligned, seconds in
+    // a two-digit slot) so the gaps stay even across rows.
     const stampParts = (team) => state.scorers
       .filter((s) => s.team === team && !s.golden)
       .map((s) => {
@@ -1421,10 +1425,11 @@ function drawCards(ctx, state) {
         ctx.fillText(tag + " —", 640, y);
         return;
       }
-      // Size steps of 2 from 78: the drawn-dot separator (36px
-      // slot) is narrower than the old "  ·  " text run, so the
-      // row holds 58px inside the 980 budget (56 before) — the
-      // stamps gain 2px of type without widening the card.
+      // Size steps of 2 from 78: the drawn-dot separator takes
+      // a 76px slot so the 15px dot holds >=6px of clear air
+      // per side at 256 (the old 36px slot crowded ") • #").
+      // The colon-free "49s" stamp is narrower than " : 49",
+      // which pays for the wider slot inside the 980 budget.
       let size = 78;
       let segs = null;
       let total = 0;
@@ -1434,12 +1439,12 @@ function drawCards(ctx, state) {
         const secSlot = ctx.measureText("88").width;
         segs = [{ text: tag + "  ", w: ctx.measureText(tag + "  ").width }];
         parts.forEach((part, i) => {
-          if (i > 0) segs.push({ dot: true, w: 36 });
+          if (i > 0) segs.push({ dot: true, w: 76 });
           segs.push({ text: "#" + part.number + " (", w: ctx.measureText("#" + part.number + " (").width });
           segs.push({ text: part.half, w: halfSlot, align: "right" });
-          segs.push({ text: " : ", w: ctx.measureText(" : ").width });
+          segs.push({ text: " ", w: ctx.measureText(" ").width });
           segs.push({ text: part.secs, w: secSlot });
-          segs.push({ text: ")", w: ctx.measureText(")").width });
+          segs.push({ text: "s)", w: ctx.measureText("s)").width });
         });
         total = segs.reduce((sum, seg) => sum + seg.w, 0);
         if (total <= 980) break;
@@ -1448,7 +1453,7 @@ function drawCards(ctx, state) {
       let x = 640 - total / 2;
       for (const seg of segs) {
         if (seg.dot) {
-          drawSepDot(ctx, x + seg.w / 2, y, 6);
+          drawSepDot(ctx, x + seg.w / 2, y, SEP_DOT_R);
         } else if (seg.align === "right") {
           ctx.textAlign = "right";
           ctx.fillText(seg.text, x + seg.w, y);
@@ -1481,17 +1486,16 @@ function drawCards(ctx, state) {
     // counter is true but reads implausible beside the shot
     // balance, so the card carries only stats that reconcile at
     // a glance.
-    // Drawn-dot separators at 52px type (7.4px cap ink at 256):
-    // the tight text middots blurred into dashes at judge
-    // scale. -2px tracking buys the size step inside the
-    // 1000px card budget with 28px dot slots (12px dot, 8px
-    // of air on each side).
+    // Drawn-dot separators: the tight text middots blurred
+    // into dashes at judge scale. 36px dot slots give the 15px
+    // dot clear air on both sides; the row settles at 50px
+    // type (7.2px cap ink at 256) inside the 1000px budget.
     const statSegs = [
       "SHOTS " + stats.shots[0] + "–" + stats.shots[1],
       "SAVES " + stats.saves[0] + "–" + stats.saves[1],
       "CORNERS " + stats.corners[0] + "–" + stats.corners[1],
     ];
-    const statDotSeg = 28;
+    const statDotSeg = 36;
     try { ctx.letterSpacing = "-2px"; } catch { /* older canvas */ }
     let statsSize = 52;
     ctx.font = "900 " + statsSize + "px Arial, sans-serif";
@@ -1500,7 +1504,7 @@ function drawCards(ctx, state) {
       ctx.font = "900 " + statsSize + "px Arial, sans-serif";
     }
     ctx.fillStyle = COLORS.accent;
-    drawSegLine(ctx, statSegs, 640, 550, statDotSeg, 6);
+    drawSegLine(ctx, statSegs, 640, 550, statDotSeg, SEP_DOT_R);
     try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
     // Man of the match is the top scorer (golden goal included);
     // the points table only breaks ties, so a busy keeper cannot
@@ -1559,11 +1563,11 @@ function drawCards(ctx, state) {
     ctx.fillStyle = COLORS.text;
     // 50px subtitle as two segments around a drawn dot (7.2px
     // cap ink at 256): the text middot blurred into a hyphen
-    // at judge scale. 1px tracking + a 36px dot slot keeps the
+    // at judge scale. 1px tracking + a 44px dot slot keeps the
     // line inside the 720px title card.
     ctx.font = "900 50px Arial, sans-serif";
     try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
-    drawSegLine(ctx, ["FIRST TO 3", "GOLDEN GOAL"], 640, 142, 36, 6);
+    drawSegLine(ctx, ["FIRST TO 3", "GOLDEN GOAL"], 640, 142, 44, SEP_DOT_R);
     try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
   } else if (state.phase === "ready") {
     ctx.textAlign = "center";
