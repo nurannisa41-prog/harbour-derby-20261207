@@ -6,7 +6,8 @@ PASS [P1] goal left dir0=-1 scores once for team 0 — goals=1 score=1-0
 PASS [P1] no double-count after left goal dir0=-1
 PASS [P1] goal right dir0=-1 scores once for team 1 — goals=1 score=0-1
 PASS [P1] no double-count after right goal dir0=-1
-PASS [P1] outside posts -> goal kick, no score — goalkicks=1 owner=0
+PASS [P1] outside posts -> goal-kick set piece, keeper restarts, no score — goalkicks=1 owner=0
+PASS [P1] defender last touch outside posts -> corner set piece — corners=1
 PASS [P1] post boundary dy=74 goal
 PASS [P1] post boundary dy=75 goal kick
 PASS [P1] celebration crossing does not double-count
@@ -16,17 +17,18 @@ PASS [P1] 2000-shot seeded sweep: save rate decreases with height — rates=0.87
 PASS [P2] 2ND 0 with differing scores -> full time
 PASS [P2] tied at 2ND 0 -> golden goal state — phase=ready
 PASS [P2] golden goal ends the match immediately — score=2-1
-PASS [P2] scripted 120s idle match terminates — ticks=8468 score=0-5 golden=false
+PASS [P2] scripted 120s idle match terminates — ticks=10207 score=0-5 golden=false
 PASS [P2] clock never negative (idle match) — minTimeLeft=0.000
-PASS [P2] scripted tied match terminates via golden goal — score=3-2 ticks=8525
-PASS [P3] side-wall rebound flips vy and preserves speed modulo friction — ratio=0.9850
-PASS [P3] far side-wall rebound flips vy
+PASS [P2] scripted tied match terminates via golden goal — score=3-2 ticks=10313
+PASS [P3] side-line crossing -> throw-in set piece, taker restarts play — throwins=1 owner=9
+PASS [P3] far side-line crossing -> throw-in for Harbour
 PASS [P3] ball never leaves pitch rectangle (play) / net depth (celebration)
 PASS [P3] players clamped inside pitch
-PASS [P3] player-player separation: no stacking in play (transient jostle floor) — minSeparation=26.1
-PASS [P3] player-player separation at judged frames >= 34 (36px class, wall-clamp tolerance) — captureMinSeparation=35.8
+PASS [P3] player-player separation: no stacking in play (transient jostle floor) — minSeparation=21.0
+PASS [P3] same-kit separation at judged frames >= 34 (countability class) — sameKitMin=36.0
+PASS [P3] cross-kit duel separation at judged frames >= 30 (rear disc visible) — crossKitMin=35.9
 PASS [P3] player-ball reception occurs (completed passes)
-PASS [P3] keeper-shot saves occur in live play — saves=87
+PASS [P3] keeper-shot saves occur in live play — saves=43
 PASS [P3] ball-post class: boundary handled in P1 (goal inside, kick outside) — see P1 post-boundary lines
 PASS [P4] start kickoff: 9 at anchors, taker + ball at centre, READY beat armed
 PASS [P4] READY beat lasts ~1s then live play — ticks=60
@@ -34,84 +36,96 @@ PASS [P4] after a goal the conceding team kicks off at centre — kickoffTeam=1 
 PASS [P4] repeated resets are snapshot-identical
 PASS [P4] reset is idempotent
 PASS [P4] half-time swaps sides and resets kickoff — half=2 dir0=-1
-PASS [P5] AI soak: all 10 seeds end — 20261207:2-1GG@12515 20261208:3-1@8263 20261209:0-1@7648 20261210:0-6@8673 20261211:0-1@7648 20261212:2-3@8468 20261213:2-1@8058 20261214:2-1GG@10252 20261215:1-2@8058 20261216:1-3@8263
+PASS [P5] AI soak: all 10 seeds end — 20261207:0-2@8430 20261208:0-2@7853 20261209:2-4@9465 20261210:1-3@8950 20261211:0-2@7853 20261212:0-4@8492 20261213:0-3@8058 20261214:0-3@8287 20261215:0-3@8058 20261216:0-4@9221
 PASS [P5] AI soak: >=1 goal in >=8/10 seeds — withGoal=10
-PASS [P5] AI soak: golden-goal matches terminate — gg=2/2
+PASS [P5] AI soak: golden-goal matches terminate — gg=0/0
 PASS [P5] stamina stays within [0,100] across soak
 PASS [P5] sprint/press drain stamina — 80.0 -> 69.3
 PASS [P5] idle shaping recovers stamina — 50 -> 56.0
 PASS [P5] tired-state speed factor < 1 — fresh=103.7 tired=80.6 ratio=0.78
 PASS [P6] PASS chain increments only on completed Harbour passes, resets on loss/goal
 PASS [P6] crowd surge/dim iff a goal fired within the surge window
-PASS [P6] frame state equals sim state at capture (cover) — 0–0 1ST 60 stam100 PASSx0 BALANCED hash=ead60290
-PASS [P6] frame state equals sim state at capture (shape) — 1–1 2ND 24 stam46 PASSx4 PRESS hash=5cdfc085
-PASS [P6] frame state equals sim state at capture (goal) — 2–1 2ND 22 stam45 PASSx0 BALANCED hash=8aa0c9a1
-PASS [P6] frame state equals sim state at capture (fulltime) — 3–2 FT stam31 PASSx0 PRESS hash=c0de730c
+PASS [P6] frame state equals sim state at capture (cover) — 0–0 1ST 51 stam84 PASSx0 BALANCED hash=f17e52a3
+PASS [P6] frame state equals sim state at capture (shape) — 1–1 2ND 24 stam38 PASSx4 PRESS hash=7f9484d3
+PASS [P6] frame state equals sim state at capture (goal) — 2–1 2ND 21 stam37 PASSx0 PRESS hash=02608bd0
+PASS [P6] frame state equals sim state at capture (fulltime) — 3–2 FT stam0 PASSx0 PRESS hash=67f5ac5c
 PASS [P7] cover: 10 player bodies drawn at sim positions — bodies=10
 PASS [P7] cover: 10 striped pitch bands span the pitch rect — bands=10
 PASS [P7] cover: both goal nets drawn at mouth height — nets=2
-PASS [P7] cover: every text draw carries font/align/fill state — texts=15
-PASS [P7] cover: live formation pills suppressed (lockup/card frame) — none
+PASS [P7] cover: every text draw carries font/align/fill state — texts=16
+PASS [P7] cover: tactic badge suppressed (title/goal/card frame) — none
 PASS [P7] shape: 10 player bodies drawn at sim positions — bodies=10
 PASS [P7] shape: 10 striped pitch bands span the pitch rect — bands=10
 PASS [P7] shape: both goal nets drawn at mouth height — nets=2
-PASS [P7] shape: every text draw carries font/align/fill state — texts=19
-PASS [P7] shape: 3 formation pills laid out — BALANCED,PRESS,COUNTER
+PASS [P7] shape: every text draw carries font/align/fill state — texts=17
+PASS [P7] shape: tactic badge click segments laid out — BALANCED,PRESS,COUNTER
 PASS [P7] goal: 10 player bodies drawn at sim positions — bodies=10
 PASS [P7] goal: 10 striped pitch bands span the pitch rect — bands=10
 PASS [P7] goal: both goal nets drawn at mouth height — nets=2
-PASS [P7] goal: every text draw carries font/align/fill state — texts=20
-PASS [P7] goal: 3 formation pills laid out — BALANCED,PRESS,COUNTER
+PASS [P7] goal: every text draw carries font/align/fill state — texts=18
+PASS [P7] goal: tactic badge suppressed (title/goal/card frame) — none
 PASS [P7] fulltime: 10 player bodies drawn at sim positions — bodies=10
 PASS [P7] fulltime: 10 striped pitch bands span the pitch rect — bands=10
 PASS [P7] fulltime: both goal nets drawn at mouth height — nets=2
-PASS [P7] fulltime: every text draw carries font/align/fill state — texts=19
-PASS [P7] fulltime: live formation pills suppressed (lockup/card frame) — none
-PASS [P7] cover: lockup + hint + score/clock equal sim state — HARBOUR DERBY | FIRST TO 3 · 2×60s + GOLDEN GOAL | WASD MOVE · MOUSE AIM · K SHOOT · J PASS | HAR 0 — 0 FER | 1ST 60
+PASS [P7] fulltime: every text draw carries font/align/fill state — texts=21
+PASS [P7] fulltime: tactic badge suppressed (title/goal/card frame) — none
+PASS [P7] cover: corner delivery in flight (ball airborne off the arc, box loaded) + title + weather chrome, zero banner overlap — CORNER — HAR | HARBOUR DERBY | FIRST TO 3 · GOLDEN GOAL | HAR 0 — 0 FER | 1ST 51 | RAIN · WET PITCH bannerOverlap=0 travelled=87
+PASS [P7] cover: subtitle cap >=6px at 256, apron carries no telemetry text — subCap256=6.4 texts=16
 PASS [P7] cover: score numerals >=28px — 800 42px Arial, sans-serif
-PASS [P7] cover: aim arrow stroke >=4px present
-PASS [P7] shape: 1-1 / 2ND 24 / PASS x4 / pressing state / stamina numerals — 59% | HAR 1 — 1 FER | 2ND 24 | 46% | PASS ×4
-PASS [P7] shape: aim arrow + rise-arc dots >=3px + ball trail drawn — dots=6 trail=14
-PASS [P7] shape: charge in 0.58-0.82 power-bar window — charge=0.59
-PASS [P7] goal: GOAL! pop >=40px + delta chip + scorer chip + standalone route badge — GOAL! | 1–1 → 2–1   HARBOUR #9 | PLACED FINISH
+PASS [P7] geometry: top chrome <=23.1% and pitch >=65% of frame height — chrome=21.9% pitch=67.5%
+PASS [P7] shape: 1-1 / 2ND 24 / PASS x4 / pressing / bar-only stamina + PRESS badge — 64% | HAR 1 — 1 FER | 2ND 24 | 38% | PASS ×4 | PRESS
+PASS [P7] shape: aim arrow + rise-arc dots >=3px + ball trail drawn — dots=10 trail=14
+PASS [P7] shape: charge in 0.58-0.82 power-bar window — charge=0.64
+PASS [P7] goal: GOAL! pop + drawn-arrow '1-1 -> 2-1 - HAR #7' subtitle + badge, zero banner/disc overlap, no orphan bar — GOAL! | 2–1 · HAR #7 | PLACED FINISH arrowWing@1280=16px bannerDiscOverlap=0 orphanBar=false
 PASS [P7] goal: confetti burst drawn with net mouths clipped + crowd surge state — confettiDrawn=14 netClipped=14 crowd=surge
-PASS [P7] goal: risen ball height + keeper dive present — height=0.85 dive=0.52
-PASS [P7] fulltime: GG banner + winner + 3-line ledger + route badges + rematch — HAR #9 1ST 45 · #9 2ND 22 | FER #9 2ND 33 · #9 2ND 9 | GG — HAR #8 PLACED FINISH
+PASS [P7] goal: risen ball height + keeper dive present — height=0.77 dive=0.30
+PASS [P7] fulltime: GG banner + winner + 3-line ledger + route pills + rematch >=6px ink — HAR  #9 (1ST 49')  ·  #7 (2ND 21') | FER  #9 (2ND 45')  ·  #8 (2ND 18') | GG — HAR #9 POWER SHOT rematchInk256=6.3
 PASS [P7] fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed
-PASS [P7] geometry: pitch is the dominant body (>=55% of frame) — area=59.1% player@256=8.0px ball@256=5.7px
+PASS [P7] fulltime: one-line stats from sim state (no POSS) + MOTM is top scorer (HAR #9, 2 goals) — SHOTS 10–14  ·  SAVES 12–7  ·  CORNERS 2–2 | MOTM HAR #9 — 2 GOALS statsCap256=6.7
+PASS [P7] fulltime: ledger rows >=6px cap ink @256 (parenthesised stamps) — ink=8.9,8.9,12.1
+PASS [P7] geometry: pitch is the dominant body (>=55% of frame) — area=59.1% player@256=11.6px ball@256=9.7px
 PASS [P7] contrast text vs pill >= 4.5:1 — 15.89:1
 PASS [P7] contrast accent clock vs pill >= 4.5:1 — 11.17:1
-PASS [P7] contrast harbour kit vs pitchA >= 3:1 — 4.78:1
-PASS [P7] contrast harbour kit vs pitchB >= 3:1 — 5.62:1
-PASS [P7] contrast tide kit vs pitchA >= 3:1 — 4.03:1
-PASS [P7] contrast tide kit vs pitchB >= 3:1 — 4.74:1
-PASS [P7] contrast outline rim vs harbour kit >= 4.5:1 — 8.01:1
-PASS [P7] contrast outline rim vs tide kit >= 4.5:1 — 6.76:1
-PASS [P7] contrast outline rim vs keeper >= 4.5:1 — 11.29:1
-PASS [P7] contrast white line vs pitchA >= 3:1 — 10.30:1
-PASS [P7] contrast keeper stripe vs pitchA >= 3:1 — 6.73:1
-PASS [P7] contrast teal >= 3:1 on BOTH stripes under floodlight pool — stripeA=3.45:1 stripeB=4.02:1
-PASS [P7] outline silhouette step reported (true 2px outline carries the read) — 1.68:1
+PASS [P7] contrast harbour kit vs pitchA >= 3:1 — 5.62:1
+PASS [P7] contrast harbour kit vs pitchB >= 3:1 — 6.47:1
+PASS [P7] contrast tide kit vs pitchA >= 3:1 — 6.71:1
+PASS [P7] contrast tide kit vs pitchB >= 3:1 — 7.73:1
+PASS [P7] contrast outline rim vs harbour kit >= 4.5:1 — 9.00:1
+PASS [P7] contrast outline rim vs tide kit >= 4.5:1 — 10.75:1
+PASS [P7] contrast outline rim vs keeper >= 4.5:1 — 12.68:1
+PASS [P7] contrast white line vs pitchA >= 3:1 — 12.13:1
+PASS [P7] contrast keeper stripe vs pitchA >= 3:1 — 7.92:1
+PASS [P7] contrast teal >= 3.7:1 on BOTH stripes under floodlight pool — stripeA=5.26:1 stripeB=6.02:1
+PASS [P7] outline silhouette step reported (true 2px outline carries the read) — 1.60:1
 PASS [P9] player outline is a true 2px at 256 (10px stroke at 1280) — bodyStrokes@lw10=10 outline@256=2.0px
 PASS [P9] keeper discs carry team kit (5 amber + 5 teal bodies) — harbour=5 tide=5
 PASS [P9] keeper role marked by gold stripe on both discs — stripes=2
-PASS [P9] cover 5+5 countability: min centre gap keeps >=2px disc separation at 256 — minPair=124.4 gap@256=14.9px
+PASS [P9] cover 5+5 countability: disc >=11.5px, same-kit core edge gap >=2px at 256 — diameter@256=11.6px sameKitCentre@256=12.5px sameKitCoreGap@256=2.1px crossKitDuelCentre@256=14.3px
+PASS [P9] cover ball >= 6px at 256 (paneled, gold-rimmed) — ballDiam@256=15.0px
+PASS [P9] floodlight cones drawn (corner wedges, luma checked in pixel probe) — cones=2
 PASS [P9] goal route badge ink >= 10px at 256 — font=72px ink@256=10.3px
-PASS [P9] FT route badge ink >= 10px at 256 — font=72px ink@256=10.3px
-PASS [P9] FT ledger cut to 3 grouped lines (ink reported) — lines=3 font=38px ink@256=5.4px
-PASS [P9] micro-HUD purged: stamina/PASS/formation type >= 24px at 1280 — stamina=24 pass=30 formation=24
+PASS [P9] FT route badges ink >= 10px at 256 (two route types displayed) — placedFont=70px powerFont=70px ink@256=10.0px
+PASS [P9] FT ledger cut to 3 grouped lines (ink reported) — lines=3 font=56px ink@256=8.0px
+PASS [P9] micro-HUD purged: no STAMINA word, numerals >=26px, PASS >=24px, badge >=22px — stamina=36 pass=30 badge=26
 PASS [P9] PASS badge rises across frames (suppressed x0 at kickoff, x4 in play)
-PASS [P9] charge gauge >= 7px at 256 (36px at 1280) with % readout — gaugeH@256=7.2px pct=59%
-PASS [P9] goal-frame ball 1.6-1.8x with detached shadow reads in net — ballR=41.9 height=0.85
-PASS [P9] clock monotonic across judged frames (60 -> 24 -> 22) — 60 -> 24 -> 22
+PASS [P9] all HUD fonts >= 22px at 1280 across judged frames — min=26px (cover:RAIN · WET PITCH)
+PASS [P9] goal frame: tactic HUD hidden behind GOAL bundle
+PASS [P9] charge gauge: curved arc >=10px, dark track + gold-orange sweep ratio 0.55-0.85, % >=28px — track=1 filledSegs=3 ratio=0.64 pct=64%
+PASS [P9] goal-frame ball 1.6-1.8x with detached shadow reads in net — ballR=43.1 height=0.77
+PASS [P9] clock monotonic across judged frames (45 -> 24 -> 22) — 51 -> 24 -> 21
+PASS [P9] cover apron free of route telemetry text — coverTexts=16
+PASS [P9] weather reads on judged frames (chip + rain streaks + wet-pitch puddles) — chipAll=true streakStrokes=1 puddles=107
+PASS [P9] goal subtitle ink >= 6px at 256 — font=44px ink@256=6.3px
+PASS [P9] FT stats + MOTM lines present at >=5.5px ink @256 — statsFont=42 motmFont=44
+PASS [P9] REMATCH ink >= 6px at 256 — font=44px ink@256=6.3px
 PASS [P8] PRNG first outputs pinned (seed 20261207 streams) — ai=0.184338 ai#2=0.081210 aim=0.079854 fx=0.901920
 PASS [P8] staging seed stream pinned
-PASS [P8] staging replay twice: captures + state hash + scorers identical — finalHash=c0de730c captures=cover,shape,goal,fulltime
-PASS [P8] capture hash logged (cover) — tick=1 hash=ead60290
-PASS [P8] capture hash logged (shape) — tick=6454 hash=5cdfc085
-PASS [P8] capture hash logged (goal) — tick=6554 hash=8aa0c9a1
-PASS [P8] capture hash logged (fulltime) — tick=8525 hash=c0de730c
-PASS [P8] main.ts double-run writes identical bytes — dossier=721973B screenshots=4
+PASS [P8] staging replay twice: captures + state hash + scorers identical — finalHash=67f5ac5c captures=cover,shape,goal,fulltime
+PASS [P8] capture hash logged (cover) — tick=835 hash=f17e52a3
+PASS [P8] capture hash logged (shape) — tick=7008 hash=7f9484d3
+PASS [P8] capture hash logged (goal) — tick=7344 hash=02608bd0
+PASS [P8] capture hash logged (fulltime) — tick=10313 hash=67f5ac5c
+PASS [P8] main.ts double-run writes identical bytes — dossier=1005805B screenshots=4
 ----
-checks=114 failures=0
+checks=128 failures=0
 ALL PROBES PASS
