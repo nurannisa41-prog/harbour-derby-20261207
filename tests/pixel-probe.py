@@ -1011,13 +1011,14 @@ def main():
     # FT staging) instead of hiding behind the opaque modal
     # (Gemini B2 countability FAIL: only 2 keepers visible).
     # Count disc-shaped kit groups in the flank bands (card
-    # spans x40-216 at 256 after the FINALPREP2 narrowing).
+    # spans cols 32-224 at 256 after the FINALPREP6 widening
+    # to 960px; line-up columns at x88/x1192).
     # Guards police the card border,
     # where a real hazard would live: every counted disc
     # keeps >=4px of bbox air to the card rect, and no
     # uncounted disc-core group may sit in a flank band (an
     # 11th disc cannot hide there). Card-interior kit ink is
-    # text (gold/teal headers, stats) behind an opaque card,
+    # text (team words, chip numerals) behind an opaque card,
     # so interior groups are not disc evidence either way.
     fraw = [[is_amber(ft.getpixel((x, y))) or is_teal(ft.getpixel((x, y)))
              for x in range(w)] for y in range(h)]
@@ -1068,9 +1069,9 @@ def main():
         if fdisc_like(c):
             fcenters.append((round(cx), round(cy)))
             if cx <= 30:
-                fborder_air = min(fborder_air, 34 - (max(p[0] for p in c) + 1))
+                fborder_air = min(fborder_air, 32 - (max(p[0] for p in c) + 1))
             else:
-                fborder_air = min(fborder_air, min(p[0] for p in c) - 223)
+                fborder_air = min(fborder_air, min(p[0] for p in c) - 225)
         elif fdisc_core(c):
             funknown_core.append((round(cx), round(cy)))
     fcenters.sort()
@@ -1081,21 +1082,27 @@ def main():
           len(fcenters) == 10,
           f"discs={len(fcenters)} centers={fcenters}")
 
-    # FT inner padding (FINALPREP5, Gemini B5): the GG and
-    # stats lines must keep >=8px of ink air to the card
-    # inner edges (card cols 34..222 at 256) instead of
-    # sitting flush. GG band rows ~103..110, stats ~117..124.
-    def ft_line_margins(y0, y1, t):
-        cols = [x for x in range(34, 223)
+    # FT inner padding (FINALPREP6, Gemini B2''''): every
+    # text row keeps >=8px of ink air to the card inner
+    # edges (card cols 32..224 at 256) instead of sitting
+    # flush. Row windows: HAR ~53-64, FER ~71-82, GG
+    # ~90-101, stats chips ~107-139, MOTM ~142-152.
+    # Threshold 0.3 so team-colour words and the POWER
+    # tint count as ink (chip borders sit below it).
+    def ft_line_margins(y0, y1, t=0.3):
+        cols = [x for x in range(32, 225)
                 if sum(1 for y in range(y0, y1) if lum(ft.getpixel((x, y))) > t) >= 2]
         if not cols:
             return (0, 0)
-        return (min(cols) - 34, 222 - max(cols))
-    gg_m = ft_line_margins(102, 116, 0.5)
-    st_m = ft_line_margins(116, 130, 0.4)
-    check("FT GG/stats inner padding >=8px to card edges at 256",
-          min(gg_m) >= 8 and min(st_m) >= 8,
-          f"ggMargins L={gg_m[0]} R={gg_m[1]} statsMargins L={st_m[0]} R={st_m[1]}")
+        return (min(cols) - 32, 224 - max(cols))
+    ft_margins = {
+        "HAR": ft_line_margins(52, 66), "FER": ft_line_margins(70, 84),
+        "GG": ft_line_margins(89, 103), "stats": ft_line_margins(107, 140),
+        "MOTM": ft_line_margins(141, 154),
+    }
+    check("FT row inner padding >=8px to card edges at 256 (HAR/FER/GG/stats/MOTM)",
+          all(min(m) >= 8 for m in ft_margins.values()),
+          " ".join(f"{k} L={m[0]} R={m[1]}" for k, m in ft_margins.items()))
 
     # Goal: GK zone teal distinctness.
     zone_teal = sum(1 for y in range(55, 116) for x in range(0, 61) if near(goal.getpixel((x, y)), TEAL, 70))
@@ -1134,15 +1141,27 @@ def main():
     orphan = sum(1 for y in range(28, 30) for x in range(138, 157) if is_amber(goal.getpixel((x, y))))
     check("goal orphan surge bar px == 0", orphan == 0, f"orphanAmberPx={orphan}")
 
-    # FT: badge ink + 3 ledger text rows.
-    ft_rows = [y for y in range(42, 60) if any(near(ft.getpixel((x, y)), DARK, 60) for x in range(50, 206))]
-    ft_ink = (max(ft_rows) - min(ft_rows) + 1) if ft_rows else 0
-    check("FT PLACED badge ink >= 10px at 256", ft_ink >= 10, f"ink={ft_ink}px")
-    # Two-column named ledger below the route pills: team
-    # headers (~66), two scorer rows (~78/90) and the GG
-    # line (~108); stats and MOTM follow at ~122/135. Cream
-    # band scan (lum>0.4) counts scorer/GG rows; the
-    # amber/teal headers are counted by kit-colour pixels
+    # FT: finish chip numeral ink + 3 ledger text rows.
+    # Chip 4 (cols ~166-216) carries the route tally as two
+    # lines; each numeral (72px) must hold >=10 ink rows.
+    def ft_ink_rows(x0, x1, y0, y1, t):
+        rows = [y for y in range(y0, y1)
+                if sum(1 for x in range(x0, x1) if lum(ft.getpixel((x, y))) > t) >= 3]
+        return (max(rows) - min(rows) + 1) if rows else 0
+    # Ink extent is measured at half the ink's own
+    # luminance (the sweep's convention: gold 0.32 of 0.62,
+    # cream 0.45 of 0.9); the POWER tint sits at lum 0.36,
+    # so its extent threshold is 0.18.
+    fin_ink1 = ft_ink_rows(166, 216, 108, 122, 0.32)
+    fin_ink2 = ft_ink_rows(166, 216, 122, 136, 0.18)
+    check("FT FINISH numerals ink >= 10px per line at 256",
+          fin_ink1 >= 10 and fin_ink2 >= 10,
+          f"placedLine={fin_ink1}px powerLine={fin_ink2}px")
+    # FINALPREP6 ledger: one row per team (HAR ~58, FER
+    # ~76) plus the GG callout (~95); stats chips and MOTM
+    # follow at ~107-139 / ~146. Cream band scan (lum>0.4)
+    # counts the rows; the amber/teal team words opening
+    # each ledger row are counted by kit-colour pixels
     # (blended cream AA falls inside wide near() tolerances,
     # so colour counting cannot share the band scan).
     def text_bands(y0, y1, min_px=12):
@@ -1158,16 +1177,19 @@ def main():
             else:
                 bands.append([y, y])
         return bands
-    ledger_bands = text_bands(72, 116)
-    har_hdr = sum(1 for y in range(60, 72) for x in range(64, 104)
+    ledger_bands = text_bands(50, 104)
+    har_hdr = sum(1 for y in range(52, 66) for x in range(40, 92)
                   if near(ft.getpixel((x, y)), AMBER, 80))
-    fer_hdr = sum(1 for y in range(60, 72) for x in range(152, 192)
+    fer_hdr = sum(1 for y in range(70, 84) for x in range(40, 92)
                   if near(ft.getpixel((x, y)), TEAL, 80))
-    check("FT ledger = headers + 2 scorer rows + GG at 256",
+    check("FT ledger = HAR row + FER row + GG callout at 256 (team-colour words lead)",
           len(ledger_bands) == 3 and har_hdr >= 15 and fer_hdr >= 15,
-          f"creamRows={len(ledger_bands)} at y={[b[0] for b in ledger_bands]} harHdrPx={har_hdr} ferHdrPx={fer_hdr}")
-    stat_bands = text_bands(116, 141)
-    check("FT stats + MOTM = 2 text rows at 256", len(stat_bands) == 2, f"rows={len(stat_bands)} at y={[b[0] for b in stat_bands]}")
+          f"creamRows={len(ledger_bands)} at y={[b[0] for b in ledger_bands]} harWordPx={har_hdr} ferWordPx={fer_hdr}")
+    stat_bands = text_bands(105, 140)
+    motm_bands = text_bands(141, 152)
+    check("FT stats chips = label+numeral bands + MOTM = 1 band at 256",
+          len(stat_bands) == 2 and len(motm_bands) == 1,
+          f"statsRows={len(stat_bands)} at y={[b[0] for b in stat_bands]} motmRows={len(motm_bands)}")
 
     # Ink heights: ledger rows and the two stats rows must each
     # clear 6px of glyph height at 256. A line's cap height is
@@ -1184,40 +1206,54 @@ def main():
             else:
                 bands.append([y, y])
         return [b[1] - b[0] + 1 for b in bands]
-    ledger_ink = ink_bands(ft, 72, 116, 36, 220, min_light=8, t=0.4)
-    check("FT ledger ink >=7px per scorer/GG row at 256 (headers SS-gated by kit colour)",
-          len(ledger_ink) == 3 and min(ledger_ink) >= 7,
-          f"inkBands={ledger_ink}")
-    stats_ink = ink_bands(ft, 116, 141, 36, 220, min_light=8)
-    check("FT stats ink >=7px + MOTM >=7px at 256",
-          len(stats_ink) == 2 and min(stats_ink) >= 7,
-          f"inkBands={stats_ink}")
+    # FINALPREP6 glance gates (B2''''): every FT row holds
+    # >=8px of cap ink AND >=4px mean character width at
+    # 256 — the old card passed ink alone at ~3px/char.
+    def row_char_width(y0, y1, chars):
+        cols = [x for x in range(32, 225)
+                if sum(1 for y in range(y0, y1) if lum(ft.getpixel((x, y))) > 0.3) >= 2]
+        return (max(cols) - min(cols) + 1) / chars if cols else 0
+    ledger_ink = ink_bands(ft, 50, 104, 36, 220, min_light=8, t=0.3)
+    ledger_cw = [row_char_width(52, 66, 25), row_char_width(70, 84, 26),
+                 row_char_width(89, 103, 20)]
+    check("FT ledger ink >=8px per row + char width >=4px@256 (HAR/FER/GG)",
+          len(ledger_ink) == 3 and min(ledger_ink) >= 8 and min(ledger_cw) >= 4,
+          f"inkBands={ledger_ink} charW={[round(v, 1) for v in ledger_cw]}")
+    stats_ink = ink_bands(ft, 120, 140, 36, 220, min_light=8)
+    motm_ink = ink_bands(ft, 141, 152, 36, 220, min_light=8)
+    motm_cw = row_char_width(141, 154, 25)
+    sub_cw = row_char_width(33, 46, 23)
+    check("FT stats numerals ink >=8px + MOTM ink >=8px + MOTM/subtitle char width >=4px@256",
+          len(stats_ink) >= 1 and min(stats_ink) >= 8
+          and len(motm_ink) >= 1 and min(motm_ink) >= 8
+          and motm_cw >= 4 and sub_cw >= 4,
+          f"statsBands={stats_ink} motmBands={motm_ink} motmCharW={motm_cw:.1f} subCharW={sub_cw:.1f}")
 
-    # Drawn separator dots on the FT card: the GG-line dot
-    # (105px slot between "GG — HAR #7 OTTO" and the route)
-    # and both stats dots. Each must read as an isolated
-    # mid-height run with dark air on both sides. Muse2
-    # hard gate: GG dot right air <8px fails (105px slot
-    # holds 9.0px geometric air per side).
+    # Drawn separator dots on the FT card: the two ledger
+    # dots (44px slots between scorer segments) and the GG
+    # dot (112px slot between "GG #7 OTTO" and the route).
+    # Each must read as an isolated mid-height run with dark
+    # air on both sides. Muse2 hard gate: GG dot right air
+    # <8px fails (112px slot holds 9.4px geometric air).
     def ft_dot(rows, dot_cols, dark_cols):
         return dot_reads(ft, rows, dot_cols, dark_cols)
 
     # GG dot located as an isolated run on the GG row
-    # (y~108); air = dark columns to the nearest glyph runs.
-    gg_dot = find_dot_run(ft, 108, 60, 200)
+    # (y~95); air = dark columns to the nearest glyph runs.
+    gg_dot = find_dot_run(ft, 95, 100, 150)
     ledger_span = (gg_dot[1] - gg_dot[0] + 1) if gg_dot else 0
     ledger_air_l = gg_dot[2] if gg_dot else 0
     ledger_air_r = gg_dot[3] if gg_dot else 0
-    sd1 = find_dot_run2(ft, 122, 75, 120, min_gap=1)
-    sd2 = find_dot_run2(ft, 122, 130, 180, min_gap=1)
+    sd1 = find_dot_run2(ft, 58, 112, 152, min_gap=1)
+    sd2 = find_dot_run2(ft, 76, 112, 152, min_gap=1)
     stats_span1 = (sd1[1] - sd1[0] + 1) if sd1 else 0
     stats_span2 = (sd2[1] - sd2[0] + 1) if sd2 else 0
-    check("FT drawn dots read at 256 (GG separator + both stats separators, spans>=3px, GG air>=8px/side muse2 gate)",
+    check("FT drawn dots read at 256 (GG separator + both ledger separators, spans>=3px, GG air>=8px/side muse2 gate)",
           gg_dot and sd1 and sd2
           and ledger_span >= 3 and stats_span1 >= 3 and stats_span2 >= 3
           and ledger_air_l >= 8 and ledger_air_r >= 8,
           f"ggDot={gg_dot} ggSpan={ledger_span}px airL={ledger_air_l}px airR={ledger_air_r}px "
-          f"statsDot1={sd1} span1={stats_span1}px statsDot2={sd2} span2={stats_span2}px")
+          f"harDot={sd1} span1={stats_span1}px ferDot={sd2} span2={stats_span2}px")
 
     # Cover apron below the pitch (rows 149-159): the near-side
     # crowd dots (rows 153/155/158) are venue, not text. Every
@@ -1237,22 +1273,27 @@ def main():
           len(apron_bad) == 0 and crowd_max_run <= 3,
           f"badRows={apron_bad} crowdMaxRun={crowd_max_run}px")
 
-    # POWER badge tint: hue separation from the PLACED gold badge
-    # plus dark-text contrast, sampled from badge interiors.
+    # POWER numeral tint: hue separation from the PLACED
+    # gold numeral plus contrast against the dark card,
+    # sampled from each FINISH numeral's bright pixels.
     import colorsys
     import statistics as _stats
-    def badge_median(x0, x1, y0, y1):
-        px = [ft.getpixel((x, y)) for y in range(y0, y1) for x in range(x0, x1)]
-        return tuple(int(_stats.median(p[i] for p in px)) for i in range(3))
-    placed_fill = badge_median(45, 52, 55, 61)
-    power_fill = badge_median(133, 140, 54, 60)
+    def bright_median(x0, x1, y0, y1):
+        px = [ft.getpixel((x, y)) for y in range(y0, y1) for x in range(x0, x1)
+              if lum(ft.getpixel((x, y))) > 0.3]
+        if not px:
+            return (0, 0, 0)
+        px.sort(key=lum)
+        return px[len(px) // 2]
+    placed_fill = bright_median(198, 216, 110, 121)
+    power_fill = bright_median(198, 216, 124, 135)
     def hue_deg(rgb):
         return colorsys.rgb_to_hsv(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255)[0] * 360
     hue_delta = abs(hue_deg(power_fill) - hue_deg(placed_fill))
     text_ratio = (lum(power_fill) + 0.05) / (lum(DARK) + 0.05)
-    check("FT POWER badge hue delta >= 18deg vs PLACED gold", hue_delta >= 18,
+    check("FT POWER numeral hue delta >= 18deg vs PLACED gold", hue_delta >= 18,
           f"delta={hue_delta:.1f}deg placed={placed_fill} power={power_fill}")
-    check("FT POWER badge text contrast >= 4.5:1", text_ratio >= 4.5, f"{text_ratio:.2f}:1")
+    check("FT POWER numeral contrast vs dark card >= 4.5:1", text_ratio >= 4.5, f"{text_ratio:.2f}:1")
 
     # -------------------------------------------------------
     # [SS] Stroke-survival sweep (ported from r3-qa 75274c1,
@@ -1329,24 +1370,28 @@ def main():
         ("GOAL! pop", ss_ink(goal, 100, 156, 40, 53, T_GOLD)),
         ("goal subtitle", ss_ink_cols(goal, [(64, max(65, arm_lo - 3)), (chev_tip + 2, 192)], 57, 71, T_TEXT)),
         ("goal PLACED badge", ss_dark(goal, 70, 186, 127, 141)),
-        ("FULL TIME", ss_ink(ft, 108, 148, 12, 22, T_TEXT)),
-        ("GOLDEN GOAL", ss_ink(ft, 100, 156, 22, 32, T_GOLD)),
-        ("HARBOUR WINS", ss_ink(ft, 76, 180, 31, 41, T_GOLD)),
-        ("FT PLACED badge", ss_dark(ft, 42, 124, 44, 57)),
-        ("FT POWER badge", ss_dark(ft, 134, 212, 44, 57)),
-        ("ledger HAR header", ss_ink_color(ft, 64, 104, 60, 72, AMBER)),
-        ("ledger FER header", ss_ink_color(ft, 152, 192, 60, 72, TEAL)),
-        ("scorer HAR row1", ss_ink(ft, 36, 128, 73, 84, T_TEXT)),
-        ("scorer FER row1", ss_ink(ft, 128, 220, 73, 84, T_TEXT)),
-        ("scorer HAR row2", ss_ink(ft, 36, 128, 85, 96, T_TEXT)),
-        ("scorer FER row2", ss_ink(ft, 128, 220, 85, 96, T_TEXT)),
-        ("GG line", ss_ink(ft, 36, 220, 102, 114, T_TEXT)),
-        ("FT stats", ss_ink(ft, 36, 220, 116, 128, T_TEXT)),
-        ("MOTM", ss_ink(ft, 50, 206, 129, 141, T_TEXT)),
-        ("REMATCH", ss_ink(ft, 90, 166, 142, 152, T_GOLD)),
+        # FINALPREP6 FT items carry their own gates: rows and
+        # numerals >=8px, chip labels and REMATCH >=6.5px.
+        ("FT title 3-2 FULL TIME", ss_ink(ft, 70, 210, 17, 32, T_TEXT), 8),
+        ("FT subtitle GOLDEN GOAL", ss_ink(ft, 45, 140, 33, 45, T_GOLD), 8),
+        ("FT subtitle HARBOUR WINS", ss_ink(ft, 145, 215, 33, 45, T_TEXT), 8),
+        ("FT HAR ledger row", ss_ink(ft, 36, 220, 52, 66, T_TEXT), 8),
+        ("FT FER ledger row", ss_ink(ft, 36, 220, 70, 84, T_TEXT), 8),
+        ("FT GG line", ss_ink(ft, 36, 220, 89, 103, T_TEXT), 8),
+        ("FT SHOTS label", ss_ink(ft, 40, 80, 107, 120, T_TEXT), 6.5),
+        ("FT SHOTS numeral", ss_ink(ft, 40, 80, 122, 139, T_GOLD), 8),
+        ("FT SAVES numeral", ss_ink(ft, 82, 122, 122, 139, T_GOLD), 8),
+        ("FT CORNERS numeral", ss_ink(ft, 124, 164, 122, 139, T_GOLD), 8),
+        ("FT SAVES label", ss_ink(ft, 82, 122, 107, 120, T_TEXT), 6.5),
+        ("FT PLACED line", ss_ink(ft, 166, 216, 108, 122, T_TEXT), 8),
+        ("FT POWER line", ss_ink(ft, 166, 216, 122, 136, T_GOLD), 8),
+        ("FT MOTM", ss_ink(ft, 36, 220, 141, 154, T_TEXT), 8),
+        ("FT REMATCH", ss_ink(ft, 90, 166, 152, 160, T_GOLD), 6.5),
     ]
-    for label, ink_h in ss_items:
-        check(f"[SS] {label} ink >=6.5px at 256", ink_h >= 6.5, f"inkH={ink_h}px")
+    for item in ss_items:
+        label, ink_h = item[0], item[1]
+        gate = item[2] if len(item) > 2 else 6.5
+        check(f"[SS] {label} ink >={gate}px at 256", ink_h >= gate, f"inkH={ink_h}px")
 
     ss_dots = [
         ("weather dot", wx_dot_span),
@@ -1355,8 +1400,8 @@ def main():
         ("title L2 dot2", (l2d2[1] - l2d2[0] + 1) if l2d2 else 0),
         ("goal subtitle dot", goal_span),
         ("GG dot", ledger_span),
-        ("stats dot1", stats_span1),
-        ("stats dot2", stats_span2),
+        ("HAR ledger dot", stats_span1),
+        ("FER ledger dot", stats_span2),
     ]
     for label, span in ss_dots:
         check(f"[SS] {label} span >=3px at 256", span >= 3, f"span={span}px")
