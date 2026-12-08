@@ -21,7 +21,7 @@ import {
 import {
   draw, COLORS, GOAL_BADGE, GOAL_SUBTITLE, TITLE_BOX,
   DISC_R_OUTFIELD, DISC_R_KEEPER, setpieceDelivery, displayPositions,
-  chargeBoxRect,
+  chargeBoxRect, ballRenderPos,
 } from "../game/render.js";
 
 let failures = 0;
@@ -1117,10 +1117,15 @@ function probe9() {
       diameter256 >= 12.5 && sameCoreGap >= 2,
       "diameter@256=" + diameter256.toFixed(1) + "px sameKitCentre@256=" + (sameMin / 5).toFixed(1)
         + "px sameKitCoreGap@256=" + sameCoreGap.toFixed(1) + "px crossKitDuelCentre@256=" + (crossMin / 5).toFixed(1) + "px");
-    const ballArc = frames.cover.ctx.calls.find((c) => c.m === "arc" && Math.abs(c.x - st.ball.x) < 1 && Math.abs(c.y - st.ball.y) < 1 && c.r > 15);
+    // Ball renders at ballRenderPos: during the corner
+    // delivery it nudges <=10px along flight so the taker's
+    // numeral keeps clear air (Gemini B4). The gate stays on
+    // drawn size; the nudge distance is reported, not hidden.
+    const bp = ballRenderPos(st);
+    const ballArc = frames.cover.ctx.calls.find((c) => c.m === "arc" && Math.abs(c.x - bp.x) < 1 && Math.abs(c.y - bp.y) < 1 && c.r > 15);
     check("P9", "cover ball >= 6px at 256 (paneled, gold-rimmed)",
       !!ballArc && (ballArc.r * 2) / 5 >= 6,
-      "ballDiam@256=" + (ballArc ? (ballArc.r * 2 / 5).toFixed(1) : "none") + "px");
+      "ballDiam@256=" + (ballArc ? (ballArc.r * 2 / 5).toFixed(1) : "none") + "px nudge=" + Math.hypot(bp.x - st.ball.x, bp.y - st.ball.y).toFixed(1) + "px");
     const cones = frames.cover.ctx.calls.filter((c) => c.m === "fill" && c.fill === "rgba(255,233,168,0.19)");
     check("P9", "floodlight cones drawn (corner wedges, luma checked in pixel probe)",
       cones.length >= 2, "cones=" + cones.length);

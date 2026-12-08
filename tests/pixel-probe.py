@@ -839,6 +839,80 @@ def main():
           len(scenters) == 10,
           f"discs={len(scenters)} centers={scenters}")
 
+    # Fulltime: 10 countable discs — both teams line up in
+    # flank columns beside the summary card (displayPositions
+    # FT staging) instead of hiding behind the opaque modal
+    # (Gemini B2 countability FAIL: only 2 keepers visible).
+    # Count disc-shaped kit groups in the flank bands (card
+    # spans x30-226 at 256). Guards police the card border,
+    # where a real hazard would live: every counted disc
+    # keeps >=4px of bbox air to the card rect, and no
+    # uncounted disc-core group may sit in a flank band (an
+    # 11th disc cannot hide there). Card-interior kit ink is
+    # text (gold/teal headers, stats) behind an opaque card,
+    # so interior groups are not disc evidence either way.
+    fraw = [[is_amber(ft.getpixel((x, y))) or is_teal(ft.getpixel((x, y)))
+             for x in range(w)] for y in range(h)]
+    fmask = [[any(fraw[yy][xx] for yy in range(max(0, y - 1), min(h, y + 2)) for xx in range(max(0, x - 1), min(w, x + 2)))
+              for x in range(w)] for y in range(h)]
+    ffrags = [c for c in components(fmask, w, h)
+              if len(c) >= 3
+              and sum(1 for p in c if fraw[p[1]][p[0]]) >= 3
+              and 20 <= sum(p[1] for p in c) / len(c) <= 150]
+    fparent = list(range(len(ffrags)))
+
+    def ffind(i):
+        while fparent[i] != i:
+            fparent[i] = fparent[fparent[i]]
+            i = fparent[i]
+        return i
+
+    fcens = [(sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c)) for c in ffrags]
+    for i in range(len(ffrags)):
+        for j in range(i + 1, len(ffrags)):
+            if (fcens[i][0] - fcens[j][0]) ** 2 + (fcens[i][1] - fcens[j][1]) ** 2 <= 49:
+                fparent[ffind(i)] = ffind(j)
+    fgroups = {}
+    for i, c in enumerate(ffrags):
+        fgroups.setdefault(ffind(i), []).extend(c)
+
+    def fdisc_core(c):
+        bw = max(p[0] for p in c) - min(p[0] for p in c) + 1
+        bh = max(p[1] for p in c) - min(p[1] for p in c) + 1
+        raw = sum(1 for p in c if fraw[p[1]][p[0]])
+        return raw >= 25 and min(bw, bh) >= 9 and len(c) / (bw * bh) >= 0.65
+
+    def fdisc_like(c):
+        bw = max(p[0] for p in c) - min(p[0] for p in c) + 1
+        bh = max(p[1] for p in c) - min(p[1] for p in c) + 1
+        raw = sum(1 for p in c if fraw[p[1]][p[0]])
+        return (25 <= len(c) <= 320 and raw >= 15 and 7 <= bw <= 28 and 7 <= bh <= 24
+                and len(c) / (bw * bh) >= 0.3)
+
+    fcenters = []
+    fborder_air = 999
+    funknown_core = []
+    for c in fgroups.values():
+        cx = sum(p[0] for p in c) / len(c)
+        cy = sum(p[1] for p in c) / len(c)
+        if cx > 27 and cx < 229:
+            continue
+        if fdisc_like(c):
+            fcenters.append((round(cx), round(cy)))
+            if cx <= 27:
+                fborder_air = min(fborder_air, 30 - (max(p[0] for p in c) + 1))
+            else:
+                fborder_air = min(fborder_air, min(p[0] for p in c) - 227)
+        elif fdisc_core(c):
+            funknown_core.append((round(cx), round(cy)))
+    fcenters.sort()
+    check("fulltime line-up discs keep >=4px air to the card border, no uncounted disc-core in flanks",
+          fborder_air >= 4 and len(funknown_core) == 0,
+          f"borderAir={fborder_air}px uncountedCore={funknown_core}")
+    check("fulltime 10 countable discs at 256 (line-up flanks the card)",
+          len(fcenters) == 10,
+          f"discs={len(fcenters)} centers={fcenters}")
+
     # Goal: GK zone teal distinctness.
     zone_teal = sum(1 for y in range(55, 116) for x in range(0, 61) if near(goal.getpixel((x, y)), TEAL, 70))
     check("goal GK zone teal >= 60px", zone_teal >= 60, f"teal={zone_teal}px in x0-60,y55-115")
