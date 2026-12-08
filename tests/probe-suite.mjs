@@ -1,4 +1,4 @@
-// probe-suite.mjs — verification probes 1-8 for HARBOUR DERBY.
+// probe-suite.mjs — verification probes 1-11 for HARBOUR DERBY.
 // Runs in Node against the real sim (game/sim.js), staging script
 // (game/shots.js) and renderer (game/render.js). Every probe prints
 // per-class PASS/FAIL lines; the process exits nonzero on any FAIL.
@@ -14,8 +14,14 @@ import {
 } from "../game/sim.js";
 import { anchorPoint } from "../game/formations.js";
 import { makeStreams, mulberry32 } from "../game/prng.js";
-import { runStaging, createScript, scriptInput, STAGE_SEED } from "../game/shots.js";
-import { draw, COLORS, GOAL_BADGE, GOAL_SUBTITLE, TITLE_CARD } from "../game/render.js";
+import {
+  runStaging, createScript, scriptInput, STAGE_SEED,
+  stageGoalKickSetPiece, stageThrowInSetPiece, stageAiPowerWindup,
+} from "../game/shots.js";
+import {
+  draw, COLORS, GOAL_BADGE, GOAL_SUBTITLE, TITLE_CARD,
+  DISC_R_OUTFIELD, DISC_R_KEEPER, setpieceDelivery, displayPositions,
+} from "../game/render.js";
 
 let failures = 0;
 let checks = 0;
@@ -562,9 +568,12 @@ function probe6() {
           expectedChain = lastPassFromTeam === 0 ? expectedChain + 1 : 0;
           if (e.chain !== expectedChain) chainOk = false;
         }
+        // Kickoff resets (goal, halftime, golden-goal entry)
+        // clear the chain in resetKickoff, so the golden-goal
+        // event resets the expectation like the others.
         if (e.type === "interception" || e.type === "tackle" || e.type === "goal"
           || e.type === "goalkick" || e.type === "corner" || e.type === "throwin"
-          || e.type === "halftime") {
+          || e.type === "halftime" || e.type === "goldengoal") {
           expectedChain = 0;
         }
       }
@@ -676,7 +685,7 @@ function probe7() {
   const texts = (f) => f.ctx.calls.filter((c) => c.m === "fillText").map((c) => c.text);
   for (const name of ["cover", "shape", "goal", "fulltime"]) {
     const f = frames[name];
-    const bodyArcs = f.ctx.calls.filter((c, i, arr) => c.m === "arc" && (c.r === PLAYER_R + 4 || c.r === PLAYER_R + 8)
+    const bodyArcs = f.ctx.calls.filter((c, i, arr) => c.m === "arc" && (c.r === DISC_R_OUTFIELD || c.r === DISC_R_KEEPER)
       && arr[i + 1] && arr[i + 1].m === "fill" && arr[i + 1].fill === c.fill
       && (c.fill === COLORS.harbour || c.fill === COLORS.tide));
     check("P7", name + ": 10 player bodies drawn at sim positions",
@@ -702,11 +711,13 @@ function probe7() {
     const f = frames.cover;
     const t = texts(f);
     let bannerOverlap = 0;
+    const coverDisp = displayPositions(f.state);
     for (const p of f.state.players) {
-      const r = (p.role === 0 ? PLAYER_R + 8 : PLAYER_R + 4) + 5;
-      const nx = Math.max(TITLE_CARD.x, Math.min(TITLE_CARD.x + TITLE_CARD.w, p.x));
-      const ny = Math.max(TITLE_CARD.y, Math.min(TITLE_CARD.y + TITLE_CARD.h, p.y));
-      if (Math.hypot(p.x - nx, p.y - ny) < r) bannerOverlap += 1;
+      const d = coverDisp.get(p.id);
+      const r = (p.role === 0 ? DISC_R_KEEPER : DISC_R_OUTFIELD) + 5;
+      const nx = Math.max(TITLE_CARD.x, Math.min(TITLE_CARD.x + TITLE_CARD.w, d.x));
+      const ny = Math.max(TITLE_CARD.y, Math.min(TITLE_CARD.y + TITLE_CARD.h, d.y));
+      if (Math.hypot(d.x - nx, d.y - ny) < r) bannerOverlap += 1;
     }
     const b = f.state.ball;
     const cornerSpots = [
@@ -721,28 +732,28 @@ function probe7() {
     // Judged separators are drawn dots (r=7.5 arcs), never text
     // middots: the subtitle dot sits in the title card, the
     // weather dot in the top-left chip.
-    const subDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 600 && c.x < 680 && c.y > 130 && c.y < 155);
+    const subDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 590 && c.x < 670 && c.y > 145 && c.y < 170);
     const wxDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 16 && c.x < 360 && c.y > 6 && c.y < 54);
     check("P7", "cover: corner delivery in flight (ball airborne off the arc, box loaded) + title + weather chrome, zero banner overlap",
       f.state.phase === "play" && b.owner === null && b.passFrom !== null && b.passTarget === 4
-        && fromCorner && b.height >= 0.4 && travelled >= 84
+        && fromCorner && b.height >= 0.45 && travelled >= 100 && b.trail.length >= 11
         && cornerArc.length >= 1 && deliveryArc.length >= 1
         && f.state.weather.kind === "RAIN"
-        && t.includes("HARBOUR DERBY") && t.includes("FIRST TO 3") && t.includes("GOLDEN GOAL") && subDot
-        && t.includes("RAIN") && t.includes("WET PITCH") && wxDot
+        && t.includes("HARBOUR DERBY") && t.includes("AI POWER") && t.includes("SET PIECES") && subDot
+        && t.includes("RAIN") && t.includes("SLIP " + f.state.weather.slipPct + "%") && wxDot
         && !t.some((x) => x.includes("·"))
         && t.includes("CORNER")
         && !t.some((x) => x.includes("CORNER —"))
         && !!cornerCall && parseInt(cornerCall.font.match(/(\d+)px/)[1], 10) >= 42
-        && t.includes("HAR 0 — 0 FER") && t.includes("1ST 51") && bannerOverlap === 0
+        && t.includes("HAR 0 — 0 FER") && t.includes(clockLabel(f.state)) && bannerOverlap === 0
         && !t.some((x) => /WASD|MOUSE AIM|K SHOOT/.test(x)),
-      t.filter((x) => /HARBOUR|FIRST|HAR |1ST|RAIN|CORNER/.test(x)).join(" | ")
+      t.filter((x) => /HARBOUR|POWER|SET|HAR |1ST|RAIN|CORNER/.test(x)).join(" | ")
         + " subDot=" + subDot + " wxDot=" + wxDot
         + " bannerOverlap=" + bannerOverlap + " travelled=" + travelled.toFixed(0));
-    const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "FIRST TO 3");
+    const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "AI POWER");
     const subCap256 = subCall ? parseInt(subCall.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
-    check("P7", "cover: subtitle 50px cap >=7px at 256 with drawn-dot separator, apron carries no telemetry text",
-      !!subCall && parseInt(subCall.font.match(/(\d+)px/)[1], 10) >= 50 && subCap256 >= 7 && subDot
+    check("P7", "cover: subtitle 56px cap >=8.3px at 256 (above the 7-8px floor) with drawn-dot separator, apron carries no telemetry text",
+      !!subCall && parseInt(subCall.font.match(/(\d+)px/)[1], 10) >= 54 && subCap256 >= 8.3 && subDot
         && !t.some((x) => /FORK|err |FINISHES|2\.06/.test(x)),
       "subCap256=" + subCap256.toFixed(1) + " texts=" + t.length);
     const scoreCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "HAR 0 — 0 FER");
@@ -757,14 +768,16 @@ function probe7() {
     const t = texts(f);
     const riseDots = f.ctx.calls.filter((c) => c.m === "arc" && c.r === 4.5);
     const arrow = f.ctx.calls.filter((c) => c.m === "stroke" && c.lw === 5);
-    const stamCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "38%");
+    const harText = Math.round(f.state.stamina[0]) + "%";
+    const stamCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === harText);
     const ferText = Math.round(f.state.stamina[1]) + "%";
     const badgeCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "PRESS");
-    check("P7", "shape: 1-1 / 2ND 24 / PASS x4 / pressing / labelled dual stamina pills + PRESS badge",
-      t.includes("HAR 1 — 1 FER") && t.includes("2ND 24") && t.includes("PASS ×4")
-        && f.state.pressing && f.state.formation === "PRESS" && t.includes("38%")
+    check("P7", "shape: 1-1 / 2ND 24 / PASS chain / pressing / labelled dual stamina pills + PRESS badge (FER drained by AI POWER windups)",
+      t.includes("HAR 1 — 1 FER") && t.includes("2ND 24") && t.includes("PASS ×" + f.state.passChain)
+        && f.state.pressing && f.state.formation === "PRESS" && t.includes(harText)
         && t.includes("STAMINA") && t.includes(ferText)
-        && f.state.stamina[1] >= 70 && f.state.stamina[1] <= 85
+        && f.state.stamina[1] >= 58 && f.state.stamina[1] <= 72
+        && f.state.stats.powerShots[1] >= 1
         && !!stamCall && parseInt(stamCall.font.match(/(\d+)px/)[1], 10) >= 52
         && !!badgeCall && parseInt(badgeCall.font.match(/(\d+)px/)[1], 10) >= 22,
       t.filter((x) => /HAR|2ND|PASS|%|PRESS/.test(x)).join(" | ") + " ferStam=" + f.state.stamina[1].toFixed(1));
@@ -781,38 +794,43 @@ function probe7() {
     const confetti = f.ctx.calls.filter((c) => c.m === "fillRect" && c.w === 12 && c.h === 6);
     const goalCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "GOAL!");
     const badgeCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "PLACED FINISH");
-    const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.includes("HAR #7"));
+    const scorer = f.state.scorers[f.state.scorers.length - 1];
+    const scorerText = (scorer.team === 0 ? "HAR" : "FER") + " #" + scorer.number;
+    const subCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.includes(scorerText));
     // Delta chevron: moveTo -> lineTo (tip) -> lineTo stroked
-    // at lw 9. Wing = half the vertical span; ink height at
-    // 256 = (2*wing + stroke) / 5 must clear 5px so the mark
-    // cannot collapse into a hyphen at judge scale.
+    // at lw 11 (R3 buy-back). Wing = half the vertical span;
+    // ink height at 256 = (2*wing + stroke) / 5 must clear
+    // 12px so the mark cannot collapse into a hyphen at
+    // judge scale.
     const chevIdx = f.ctx.calls.findIndex((c, i, arr) => c.m === "moveTo"
       && arr[i + 1] && arr[i + 1].m === "lineTo"
       && arr[i + 2] && arr[i + 2].m === "lineTo"
-      && arr[i + 3] && arr[i + 3].m === "stroke" && arr[i + 3].lw === 9);
+      && arr[i + 3] && arr[i + 3].m === "stroke" && arr[i + 3].lw === 11);
     const chevWing = chevIdx >= 0
       ? Math.abs(f.ctx.calls[chevIdx + 2].y - f.ctx.calls[chevIdx].y) / 2
       : 0;
     const chevDepth = chevIdx >= 0 ? f.ctx.calls[chevIdx + 1].x - f.ctx.calls[chevIdx].x : 0;
-    const chevInk256 = (chevWing * 2 + 9) / 5;
+    const chevInk256 = (chevWing * 2 + 11) / 5;
     const goalDot = f.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5
       && c.x > GOAL_SUBTITLE.x && c.x < GOAL_SUBTITLE.x + GOAL_SUBTITLE.w
       && c.y > GOAL_SUBTITLE.y && c.y < GOAL_SUBTITLE.y + GOAL_SUBTITLE.h);
     let bannerDiscOverlap = 0;
+    const goalDisp = displayPositions(f.state);
     for (const rect of [GOAL_BADGE, GOAL_SUBTITLE]) {
       for (const p of f.state.players) {
-        const r = (p.role === 0 ? PLAYER_R + 8 : PLAYER_R + 4) + 5;
-        const nx = Math.max(rect.x, Math.min(rect.x + rect.w, p.x));
-        const ny = Math.max(rect.y, Math.min(rect.y + rect.h, p.y));
-        if (Math.hypot(p.x - nx, p.y - ny) < r) bannerDiscOverlap += 1;
+        const d = goalDisp.get(p.id);
+        const r = (p.role === 0 ? DISC_R_KEEPER : DISC_R_OUTFIELD) + 5;
+        const nx = Math.max(rect.x, Math.min(rect.x + rect.w, d.x));
+        const ny = Math.max(rect.y, Math.min(rect.y + rect.h, d.y));
+        if (Math.hypot(d.x - nx, d.y - ny) < r) bannerDiscOverlap += 1;
       }
     }
     const orphanBar = f.ctx.calls.some((c) => c.m === "moveTo" && c.x === 496 && c.y === 116);
-    check("P7", "goal: GOAL! pop + chevron '1-1 > 2-1 - HAR #7' subtitle + badge, zero banner/disc overlap, no orphan bar",
+    check("P7", "goal: GOAL! pop + chevron '1-1 > 2-1 - scorer' subtitle + badge, zero banner/disc overlap, no orphan bar",
       !!goalCall && parseInt(goalCall.font.match(/(\d+)px/)[1], 10) >= 40
-        && t.includes("1–1") && t.includes("2–1") && t.includes("HAR #7") && goalDot
+        && t.includes("1–1") && t.includes("2–1") && t.includes(scorerText) && goalDot
         && !t.some((x) => x.includes("·"))
-        && chevWing >= 20 && chevDepth >= 24 && chevInk256 >= 5
+        && chevWing >= 25 && chevDepth >= 36 && chevInk256 >= 12
         && !!subCall && parseInt(subCall.font.match(/(\d+)px/)[1], 10) >= 40
         && !!badgeCall && parseInt(badgeCall.font.match(/(\d+)px/)[1], 10) >= 70
         && bannerDiscOverlap === 0 && !orphanBar
@@ -842,17 +860,35 @@ function probe7() {
     const badge = (txt) => f.ctx.calls.find((c) => c.m === "fillText" && c.text === txt);
     const rematch = f.ctx.calls.find((c) => c.m === "fillText" && c.text === "R — REMATCH");
     const rematchInk256 = rematch ? parseInt(rematch.font.match(/(\d+)px/)[1], 10) * 0.716 / 5 : 0;
+    const routeCounts = { placed: 0, power: 0 };
+    for (const s of f.state.scorers) {
+      if (s.route === "POWER SHOT") routeCounts.power += 1;
+      else routeCounts.placed += 1;
+    }
+    const placedBadge = "PLACED ×" + routeCounts.placed;
+    const powerBadge = "POWER ×" + routeCounts.power;
     check("P7", "fulltime: GG banner + winner + 3-line ledger + route pills + rematch >=6px ink",
       t.includes("GOLDEN GOAL") && t.includes("HARBOUR WINS 3–2") && ledger.length === 3
-        && !!badge("PLACED ×4") && parseInt(badge("PLACED ×4").font.match(/(\d+)px/)[1], 10) >= 60
-        && !!badge("POWER ×1") && parseInt(badge("POWER ×1").font.match(/(\d+)px/)[1], 10) >= 60
+        && routeCounts.placed >= 1 && routeCounts.power >= 1
+        && !!badge(placedBadge) && parseInt(badge(placedBadge).font.match(/(\d+)px/)[1], 10) >= 60
+        && !!badge(powerBadge) && parseInt(badge(powerBadge).font.match(/(\d+)px/)[1], 10) >= 60
         && !!rematch && rematchInk256 >= 6,
       ledger.join(" | ") + " rematchInk256=" + rematchInk256.toFixed(1));
+    const stampText = (s) => "#" + s.number + " (" + s.stamp + "s)";
+    const teamLine = (team) => f.state.scorers
+      .filter((s) => s.team === team && !s.golden).map(stampText).join(" · ");
+    const ggScorer = f.state.scorers.find((s) => s.golden);
+    const expectedLedger = [
+      "HAR  " + teamLine(0),
+      "FER  " + teamLine(1),
+      "GG — " + (ggScorer.team === 0 ? "HAR" : "FER") + " #" + ggScorer.number + " " + ggScorer.route,
+    ];
     check("P7", "fulltime: scoreboard arithmetic closes (3-2) with no live-HUD bleed",
       f.state.score[0] === 3 && f.state.score[1] === 2
         && !t.some((x) => /STAMINA|PASS ×|BALANCED|PRESS|COUNTER/.test(x))
-        && ledger[0] === "HAR  #9 (1ST 49s) · #7 (2ND 21s)" && ledger[1] === "FER  #9 (2ND 45s) · #8 (2ND 18s)"
-        && ledger[2] === "GG — HAR #9 POWER SHOT");
+        && ledger[0] === expectedLedger[0] && ledger[1] === expectedLedger[1]
+        && ledger[2] === expectedLedger[2],
+      "expected=" + expectedLedger.join(" | "));
     const stats = computeStats(f.state);
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
       + " · SAVES " + stats.saves[0] + "–" + stats.saves[1]
@@ -868,16 +904,26 @@ function probe7() {
     const statsCall = f.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("SHOTS "));
     const statsFont = statsCall ? parseInt(statsCall.font.match(/(\d+)px/)[1], 10) : 0;
     const statsCap256 = statsFont * 0.716 * 160 / 720;
-    check("P7", "fulltime: one-line stats from sim state at 50px with drawn-dot separators (no POSS) + MOTM is top scorer (HAR #9, 2 goals)",
+    // MOTM recomputed independently: most goals, then
+    // points (goals 100, assists 40, saves 6, shots 3,
+    // tackles 8), then lowest id.
+    const goalsOf = (p) => f.state.scorers.filter((s) => s.team === p.team && s.number === p.number).length;
+    const pointsOf = (p) => goalsOf(p) * 100 + (p.assists || 0) * 40
+      + (p.saves || 0) * 6 + (p.shotsTaken || 0) * 3 + (p.tacklesWon || 0) * 8;
+    const motm = [...f.state.players].sort((a, b2) =>
+      goalsOf(b2) - goalsOf(a) || pointsOf(b2) - pointsOf(a) || a.id - b2.id)[0];
+    const expectedMotm = "MOTM " + (motm.team === 0 ? "HAR" : "FER") + " #" + motm.number
+      + " — " + goalsOf(motm) + (goalsOf(motm) === 1 ? " GOAL" : " GOALS");
+    check("P7", "fulltime: one-line stats from sim state at 50px with drawn-dot separators (no POSS) + MOTM is the recomputed top scorer",
       statsRow === statsLine && statsDots === 2 && statsFont >= 50
-        && motmLine === "MOTM HAR #9 — 2 GOALS"
+        && motmLine === expectedMotm && goalsOf(motm) >= 1
         && !t.some((x) => x.includes("POSS")) && statsCap256 >= 7.0,
       statsRow + " | " + (motmLine || "no MOTM") + " statsFont=" + statsFont + " statsCap256=" + statsCap256.toFixed(1));
     const ledgerInk = [342, 416, 490].map((y) => {
       const c = f.ctx.calls.find((x) => x.m === "fillText" && x.y === y);
       return c ? parseInt(c.font.match(/(\d+)px/)[1], 10) * 0.716 * 160 / 720 : 0;
     });
-    check("P7", "fulltime: ledger rows >=8px cap ink @256 (colon-free '49s' stamps; 76px dot slot)",
+    check("P7", "fulltime: ledger rows >=8px cap ink @256 (colon-free '49s' stamps; 94px dot slot)",
       ledgerInk.every((v) => v >= 8), "ink=" + ledgerInk.map((v) => v.toFixed(1)).join(","));
     // Separator geometry: dot diameter >=2.8px@256 and >=6px
     // clear air per side of the ledger dot (76px slot, r=7.5).
@@ -889,14 +935,14 @@ function probe7() {
     const airR = ledgerDot && hashCall ? (hashCall.x - (ledgerDot.x + ledgerDot.r)) / 5 : 0;
     const airL = ledgerDot && closeCall ? ((ledgerDot.x - ledgerDot.r) - (closeCall.x + closeW)) / 5 : 0;
     const dotDia256 = ledgerDot ? (ledgerDot.r * 2) / 5 : 0;
-    check("P7", "fulltime: ledger dot diameter >=2.8px@256 + >=6px clear air per side + no colon in stamps",
-      dotDia256 >= 2.8 && airL >= 6 && airR >= 6 && !ledger.some((line) => line.includes(":")),
+    check("P7", "fulltime: ledger dot diameter >=2.8px@256 + >=7px clear air per side (R3 buy-back) + no colon in stamps",
+      dotDia256 >= 2.8 && airL >= 7 && airR >= 7 && !ledger.some((line) => line.includes(":")),
       "dotDia@256=" + dotDia256.toFixed(1) + " airL@256=" + airL.toFixed(1) + " airR@256=" + airR.toFixed(1));
   }
   {
     const area = (PITCH.w * PITCH.h) / (1280 * 720);
     check("P7", "geometry: pitch is the dominant body (>=55% of frame)", area >= 0.55,
-      "area=" + (area * 100).toFixed(1) + "% player@256=" + ((PLAYER_R + 4 + 5) * 2 / 5).toFixed(1) + "px ball@256=" + (BALL_R * 2.05 * 2 / 5).toFixed(1) + "px");
+      "area=" + (area * 100).toFixed(1) + "% player@256=" + ((DISC_R_OUTFIELD + 5) * 2 / 5).toFixed(1) + "px ball@256=" + (BALL_R * 2.05 * 2 / 5).toFixed(1) + "px");
     const pairs = [
       ["text vs pill", COLORS.text, COLORS.pill, 4.5],
       ["accent clock vs pill", COLORS.accent, COLORS.pill, 4.5],
@@ -1009,7 +1055,7 @@ function probe9() {
     const bodyStrokes = frames.cover.ctx.calls.filter((c) => c.m === "stroke" && c.stroke === COLORS.outline && c.lw === 10);
     check("P9", "player outline is a true 2px at 256 (10px stroke at 1280)", bodyStrokes.length === 10,
       "bodyStrokes@lw10=" + bodyStrokes.length + " outline@256=" + (10 / 5).toFixed(1) + "px");
-    const bodies = frames.cover.ctx.calls.filter((c, i, arr) => c.m === "arc" && (c.r === PLAYER_R + 4 || c.r === PLAYER_R + 8)
+    const bodies = frames.cover.ctx.calls.filter((c, i, arr) => c.m === "arc" && (c.r === DISC_R_OUTFIELD || c.r === DISC_R_KEEPER)
       && arr[i + 1] && arr[i + 1].m === "fill" && arr[i + 1].fill === c.fill
       && (c.fill === COLORS.harbour || c.fill === COLORS.tide));
     const har = bodies.filter((c) => c.fill === COLORS.harbour).length;
@@ -1021,12 +1067,16 @@ function probe9() {
   }
   {
     const st = frames.cover.state;
+    // Countability is measured on display positions: the
+    // rendered discs the judge sees, after de-overlap.
+    const disp = displayPositions(st);
+    const shownPos = st.players.map((p) => disp.get(p.id));
     let sameMin = Infinity;
     let crossMin = Infinity;
     let sameCoreGap = Infinity;
-    const coreR = (p) => (p.role === 0 ? PLAYER_R + 8 : PLAYER_R + 4);
+    const coreR = (p) => (p.role === 0 ? DISC_R_KEEPER : DISC_R_OUTFIELD);
     for (let i = 0; i < 10; i++) for (let j = i + 1; j < 10; j++) {
-      const d = Math.hypot(st.players[i].x - st.players[j].x, st.players[i].y - st.players[j].y);
+      const d = Math.hypot(shownPos[i].x - shownPos[j].x, shownPos[i].y - shownPos[j].y);
       if (st.players[i].team === st.players[j].team) {
         sameMin = Math.min(sameMin, d);
         // Kit-core edge gap for this pair (keeper cores run wider
@@ -1034,13 +1084,13 @@ function probe9() {
         sameCoreGap = Math.min(sameCoreGap, (d - coreR(st.players[i]) - coreR(st.players[j])) / 5);
       } else crossMin = Math.min(crossMin, d);
     }
-    const diameter256 = ((PLAYER_R + 4) * 2 + 10) / 5;
+    const diameter256 = (DISC_R_OUTFIELD * 2 + 10) / 5;
     // Same-kit discs carry the 5+5 count: their kit-colour cores
     // must stay separated by a visible edge gap. The pixel probe
     // counts 10 components on the rendered frame as the
     // independent measure.
-    check("P9", "cover 5+5 countability: disc >=11.5px, same-kit core edge gap >=2px at 256",
-      diameter256 >= 11.5 && sameCoreGap >= 2,
+    check("P9", "cover 5+5 countability: disc >=12.5px, same-kit core edge gap >=2px at 256 (display positions)",
+      diameter256 >= 12.5 && sameCoreGap >= 2,
       "diameter@256=" + diameter256.toFixed(1) + "px sameKitCentre@256=" + (sameMin / 5).toFixed(1)
         + "px sameKitCoreGap@256=" + sameCoreGap.toFixed(1) + "px crossKitDuelCentre@256=" + (crossMin / 5).toFixed(1) + "px");
     const ballArc = frames.cover.ctx.calls.find((c) => c.m === "arc" && Math.abs(c.x - st.ball.x) < 1 && Math.abs(c.y - st.ball.y) < 1 && c.r > 15);
@@ -1055,8 +1105,10 @@ function probe9() {
     const badge = frames.goal.ctx.calls.find((c) => c.m === "fillText" && c.text === "PLACED FINISH");
     check("P9", "goal route badge ink >= 10px at 256", ink256(fontPx(badge)) >= 10,
       "font=" + fontPx(badge) + "px ink@256=" + ink256(fontPx(badge)).toFixed(1) + "px");
-    const ftBadge = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text === "PLACED ×4");
-    const ftBadge2 = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text === "POWER ×1");
+    const placedCount = frames.fulltime.state.scorers.filter((s) => s.route !== "POWER SHOT").length;
+    const powerCount = frames.fulltime.state.scorers.filter((s) => s.route === "POWER SHOT").length;
+    const ftBadge = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text === "PLACED ×" + placedCount);
+    const ftBadge2 = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text === "POWER ×" + powerCount);
     check("P9", "FT route badges ink >= 10px at 256 (two route types displayed)",
       ink256(fontPx(ftBadge)) >= 10 && ink256(fontPx(ftBadge2)) >= 10,
       "placedFont=" + fontPx(ftBadge) + "px powerFont=" + fontPx(ftBadge2) + "px ink@256=" + ink256(fontPx(ftBadge)).toFixed(1) + "px");
@@ -1070,13 +1122,16 @@ function probe9() {
   }
   {
     const t = texts(frames.shape);
-    const stamCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "38%");
-    const passCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "PASS ×4");
+    const stamCall = frames.shape.ctx.calls.find((c) => c.m === "fillText"
+      && c.text === Math.round(frames.shape.state.stamina[0]) + "%");
+    const passCall = frames.shape.ctx.calls.find((c) => c.m === "fillText"
+      && c.text === "PASS ×" + frames.shape.state.passChain);
     const formCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "PRESS");
     const ferStamCall = frames.shape.ctx.calls.find((c) => c.m === "fillText"
       && c.text === Math.round(frames.shape.state.stamina[1]) + "%");
     const stamLabelCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "STAMINA");
-    const chargeCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "64%");
+    const chargeCall = frames.shape.ctx.calls.find((c) => c.m === "fillText"
+      && c.text === Math.round(frames.shape.state.charge * 100) + "%");
     const powerLabelCall = frames.shape.ctx.calls.find((c) => c.m === "fillText" && c.text === "POWER");
     check("P9", "stamina HUD labelled: STAMINA >=35px (cap >=5px@256), both % pills >=52px (ink >=7px@256), charge >=52px + POWER label >=34px, PASS >=24px, badge >=22px",
       t.includes("STAMINA") && fontPx(stamLabelCall) >= 35 && ink256(fontPx(stamLabelCall)) >= 5
@@ -1088,16 +1143,17 @@ function probe9() {
       "label=" + fontPx(stamLabelCall) + " har=" + fontPx(stamCall) + " fer=" + fontPx(ferStamCall)
         + " charge=" + fontPx(chargeCall) + " power=" + fontPx(powerLabelCall)
         + " pass=" + fontPx(passCall) + " badge=" + fontPx(formCall));
-    check("P9", "FER stamina drains live: 70-85 at shape, lower at goal (no frozen 100%)",
-      frames.shape.state.stamina[1] >= 70 && frames.shape.state.stamina[1] <= 85
-        && frames.goal.state.stamina[1] >= 70 && frames.goal.state.stamina[1] <= 85
+    check("P9", "FER stamina drains live: 58-72 at shape (AI POWER windup cost), lower at goal (no frozen 100%)",
+      frames.shape.state.stamina[1] >= 58 && frames.shape.state.stamina[1] <= 72
+        && frames.goal.state.stamina[1] >= 58 && frames.goal.state.stamina[1] <= 72
         && frames.goal.state.stamina[1] < frames.shape.state.stamina[1]
         && frames.fulltime.state.stamina[1] > 40,
       "shape=" + frames.shape.state.stamina[1].toFixed(1)
         + " goal=" + frames.goal.state.stamina[1].toFixed(1)
         + " ft=" + frames.fulltime.state.stamina[1].toFixed(1));
     const coverPass = texts(frames.cover).some((x) => x.includes("PASS ×"));
-    check("P9", "PASS badge rises across frames (suppressed x0 at kickoff, x4 in play)", !coverPass && t.includes("PASS ×4"));
+    check("P9", "PASS badge rises across frames (suppressed x0 at kickoff, chain in play)",
+      !coverPass && t.includes("PASS ×" + frames.shape.state.passChain));
     // Every HUD text draw across the four judged frames clears 22px
     // at 1280 (single-digit jersey numbers are kit marks, not HUD).
     let minHud = Infinity;
@@ -1118,8 +1174,9 @@ function probe9() {
     const gaugePct = frames.shape.ctx.calls.find((c) => c.m === "fillText" && /^\d+%$/.test(c.text)
       && c.text === Math.round(frames.shape.state.charge * 100) + "%" && fontPx(c) >= 42);
     const carrier = frames.shape.state.players[frames.shape.state.ball.owner];
+    const shownCarrier = displayPositions(frames.shape.state).get(carrier.id);
     const gaugeArcs = frames.shape.ctx.calls.filter((c) => c.m === "arc" && c.r === 54 && c.lw === 14
-      && Math.abs(c.x - carrier.x) < 1 && Math.abs(c.y - carrier.y) < 1);
+      && Math.abs(c.x - shownCarrier.x) < 1 && Math.abs(c.y - shownCarrier.y) < 1);
     const track = gaugeArcs.filter((c) => c.stroke === "#0B1E26");
     const filled = gaugeArcs.filter((c) => ["#FFC94D", "#FFB03D", "#FF7A4D"].includes(c.stroke));
     const sweepTotal = track.length ? track[0].a1 - track[0].a0 : 0;
@@ -1136,7 +1193,7 @@ function probe9() {
   {
     const clocks = ["cover", "shape", "goal"].map((n) => frames[n].state.timeLeft);
     const mono = clocks[0] > clocks[1] && clocks[1] > clocks[2];
-    check("P9", "clock monotonic across judged frames (45 -> 24 -> 22)", mono,
+    check("P9", "clock monotonic across judged frames (cover -> shape -> goal)", mono,
       clocks.map((c) => Math.ceil(c)).join(" -> "));
   }
   {
@@ -1150,7 +1207,7 @@ function probe9() {
     const weatherAll = ["cover", "shape", "goal"].every((n) => {
       const tt = texts(frames[n]);
       const dot = frames[n].ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 16 && c.x < 360 && c.y > 6 && c.y < 54);
-      return tt.includes("RAIN") && tt.includes("WET PITCH") && dot;
+      return tt.includes("RAIN") && tt.includes("SLIP " + frames[n].state.weather.slipPct + "%") && dot;
     });
     const wxCall = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "RAIN");
     const streaks = frames.cover.ctx.calls.filter((c) => c.m === "stroke" && c.stroke === "rgba(191,227,255,0.34)");
@@ -1159,7 +1216,9 @@ function probe9() {
       weatherAll && fontPx(wxCall) >= 44 && ink256(fontPx(wxCall)) >= 6.3 && streaks.length >= 1 && puddles.length >= 6,
       "chipAll=" + weatherAll + " wxFont=" + fontPx(wxCall) + " wxInk@256=" + ink256(fontPx(wxCall)).toFixed(1)
         + " streakStrokes=" + streaks.length + " puddles=" + puddles.length);
-    const sub = frames.goal.ctx.calls.find((c) => c.m === "fillText" && c.text.includes("HAR #7"));
+    const goalScorer = frames.goal.state.scorers[frames.goal.state.scorers.length - 1];
+    const sub = frames.goal.ctx.calls.find((c) => c.m === "fillText"
+      && c.text.includes((goalScorer.team === 0 ? "HAR" : "FER") + " #" + goalScorer.number));
     check("P9", "goal subtitle ink >= 6px at 256", ink256(fontPx(sub)) >= 6,
       "font=" + fontPx(sub) + "px ink@256=" + ink256(fontPx(sub)).toFixed(1) + "px");
     const statsCall = frames.fulltime.ctx.calls.find((c) => c.m === "fillText" && c.text.startsWith("SHOTS "));
@@ -1174,26 +1233,314 @@ function probe9() {
     // geometry (dot r=7.5 arcs, 9px-stroke chevron); no judged
     // frame may carry a text middot or arrow glyph, which
     // collapse into hyphens at 256x160.
-    const subSeg = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "FIRST TO 3");
-    const subDot = frames.cover.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 600 && c.x < 680 && c.y > 130 && c.y < 155);
+    const subSeg = frames.cover.ctx.calls.find((c) => c.m === "fillText" && c.text === "AI POWER");
+    const subDot = frames.cover.ctx.calls.some((c) => c.m === "arc" && c.r === 7.5 && c.x > 590 && c.x < 670 && c.y > 145 && c.y < 170);
     const chevIdx = frames.goal.ctx.calls.findIndex((c, i, arr) => c.m === "moveTo"
       && arr[i + 1] && arr[i + 1].m === "lineTo"
       && arr[i + 2] && arr[i + 2].m === "lineTo"
-      && arr[i + 3] && arr[i + 3].m === "stroke" && arr[i + 3].lw === 9);
+      && arr[i + 3] && arr[i + 3].m === "stroke" && arr[i + 3].lw === 11);
     const chevInk256 = chevIdx >= 0
-      ? (Math.abs(frames.goal.ctx.calls[chevIdx + 2].y - frames.goal.ctx.calls[chevIdx].y) + 9) / 5
+      ? (Math.abs(frames.goal.ctx.calls[chevIdx + 2].y - frames.goal.ctx.calls[chevIdx].y) + 11) / 5
       : 0;
     const middotFree = ["cover", "shape", "goal", "fulltime"].every((n) =>
       !texts(frames[n]).some((x) => x.includes("·") || x.includes("→")));
     const subDotDia256 = subDot ? (7.5 * 2) / 5 : 0;
-    check("P9", "micro-glyphs drawn, not typed: subtitle 50px + dot >=2.8px@256, chevron ink >=5px@256, zero text middots/arrows on judged frames",
-      fontPx(subSeg) >= 50 && ink256(fontPx(subSeg)) >= 7 && subDot && subDotDia256 >= 2.8 && chevInk256 >= 5 && middotFree,
-      "subFont=" + fontPx(subSeg) + " subInk@256=" + ink256(fontPx(subSeg)).toFixed(1)
+    // Subtitle ink height scales on the y axis (720 -> 160),
+    // the same measure P7 uses for cap ink.
+    const subInkY = fontPx(subSeg) * 0.716 * 160 / 720;
+    check("P9", "micro-glyphs drawn, not typed: subtitle 56px + dot >=2.8px@256, chevron ink >=12px@256 (R3 buy-back), zero text middots/arrows on judged frames",
+      fontPx(subSeg) >= 54 && subInkY >= 8.3 && subDot && subDotDia256 >= 2.8 && chevInk256 >= 12 && middotFree,
+      "subFont=" + fontPx(subSeg) + " subInk@256=" + subInkY.toFixed(1)
         + " subDot=" + subDot + " dotDia@256=" + subDotDia256.toFixed(1) + " chevInk@256=" + chevInk256.toFixed(1) + " middotFree=" + middotFree);
   }
 }
 
+// ---------------------------------------------------------------
+// Probe 10: R3 mechanics separator — AI POWER route variance
+// with a stamina cost, staged goal-kick and throw-in set
+// pieces, and soak determinism. The POWER route must be a
+// real choice: windups fire, abort under pressure, and end
+// in goals, single-read saves and goal kicks across seeds.
+// ---------------------------------------------------------------
+function probe10() {
+  function soak(seed) {
+    const state = createMatch(seed);
+    state.autoHarbour = true;
+    const tally = {
+      starts: 0, fires: 0, aborts: 0, outcomes: {},
+      goalkicks: 0, throws: 0, staminaAtStart: 0, staminaSpent: 0,
+    };
+    let windupCarrier = -1;
+    let staminaAtWindup = 0;
+    let seen = 0;
+    let ticks = 0;
+    // Outcome of the latest POWER strike, resolved from the
+    // event stream: goal, keeper save (held or parried to a
+    // corner), goal kick, or interception/collection.
+    let pendingPower = null;
+    const resolvePower = (outcome) => {
+      if (!pendingPower) return;
+      tally.outcomes[outcome] = (tally.outcomes[outcome] || 0) + 1;
+      pendingPower = null;
+    };
+    while (state.phase !== "fulltime" && ticks < 60 * 60 * 5) {
+      step(state, neutralInput(), TICK);
+      ticks += 1;
+      if (state.aiWindup.carrierId >= 0 && windupCarrier < 0) {
+        windupCarrier = state.aiWindup.carrierId;
+        staminaAtWindup = state.stamina[state.players[windupCarrier].team];
+      }
+      if (state.aiWindup.carrierId < 0) windupCarrier = -1;
+      for (; seen < state.events.length; seen++) {
+        const e = state.events[seen];
+        if (e.type === "power_start") tally.starts += 1;
+        if (e.type === "power_fire") {
+          tally.fires += 1;
+          const team = state.players[e.by].team;
+          tally.staminaSpent += Math.max(0, staminaAtWindup - state.stamina[team]);
+          resolvePower("unresolved");
+          pendingPower = { by: e.by, team, tick: e.tick, saved: false };
+        }
+        if (e.type === "power_abort") {
+          tally.aborts += 1;
+          const team = state.players[e.by].team;
+          tally.staminaSpent += Math.max(0, staminaAtWindup - state.stamina[team]);
+        }
+        if (pendingPower) {
+          if (e.type === "goal" && e.team === pendingPower.team) resolvePower("goal");
+          else if (e.type === "save") pendingPower.saved = true;
+          else if (e.type === "corner" && pendingPower.saved) resolvePower("saveCorner");
+          else if (e.type === "goalkick") resolvePower(pendingPower.saved ? "saveHeld" : "goalkick");
+          else if (e.type === "interception") resolvePower("intercepted");
+          else if (e.type === "pass" && pendingPower.saved) resolvePower("saveHeld");
+          else if (e.type === "passcomplete" && state.ball.owner !== null
+            && state.players[state.ball.owner].team !== pendingPower.team) {
+            resolvePower(pendingPower.saved ? "saveHeld" : "collected");
+          }
+        }
+        if (e.type === "goalkick") tally.goalkicks += 1;
+        if (e.type === "throwin") tally.throws += 1;
+      }
+      if (pendingPower && state.tick - pendingPower.tick > 600) {
+        resolvePower(pendingPower.saved ? "saveHeld" : "collected");
+      }
+    }
+    resolvePower("unresolved");
+    return { state, tally, hash: hashState(state) };
+  }
+  const total = { starts: 0, fires: 0, aborts: 0, outcomes: {}, goalkicks: 0, throws: 0, staminaSpent: 0 };
+  let ended = 0;
+  for (let i = 0; i < 24; i++) {
+    const run = soak(STAGE_SEED + i * 7);
+    if (run.state.phase === "fulltime") ended += 1;
+    total.starts += run.tally.starts;
+    total.fires += run.tally.fires;
+    total.aborts += run.tally.aborts;
+    total.goalkicks += run.tally.goalkicks;
+    total.throws += run.tally.throws;
+    total.staminaSpent += run.tally.staminaSpent;
+    for (const [k, v] of Object.entries(run.tally.outcomes)) {
+      total.outcomes[k] = (total.outcomes[k] || 0) + v;
+    }
+  }
+  const outcomeClasses = Object.keys(total.outcomes)
+    .filter((k) => total.outcomes[k] > 0 && k !== "unresolved");
+  check("P10", "AI POWER fires across seeds (route taken, not cosmetic)",
+    total.fires >= 8 && total.starts >= total.fires,
+    "starts=" + total.starts + " fires=" + total.fires + " aborts=" + total.aborts);
+  check("P10", "AI POWER windup carries a stamina cost",
+    total.staminaSpent > 0,
+    "staminaSpent=" + total.staminaSpent.toFixed(1));
+  check("P10", "AI POWER route variance: >=3 outcome classes (goal/save/goalkick family)",
+    outcomeClasses.length >= 3,
+    "outcomes=" + JSON.stringify(total.outcomes));
+  check("P10", "goal-kicks occur naturally in AI-vs-AI soaks",
+    total.goalkicks >= 4, "goalkicks=" + total.goalkicks + " throws=" + total.throws);
+  check("P10", "all soak matches reach full time", ended === 24, "ended=" + ended + "/24");
+  const gk = stageGoalKickSetPiece(STAGE_SEED);
+  check("P10", "goal-kick set piece stages (settled restart + keeper delivery)",
+    !!gk.captures.goalkick && !!gk.captures.goalkickDelivery
+      && gk.captures.goalkick.setpiece === "goalkick",
+    "captures=" + Object.keys(gk.captures).join(","));
+  const th = stageThrowInSetPiece(STAGE_SEED);
+  check("P10", "throw-in stages early (settled restart + delivery inside 25s)",
+    !!th.captures.throwin && !!th.captures.throwinDelivery
+      && th.captures.throwin.setpiece === "throw"
+      && th.captures.throwin.tick < 1500,
+    "captures=" + Object.keys(th.captures).join(",")
+      + " tick=" + (th.captures.throwin ? th.captures.throwin.tick : -1));
+  const ap = stageAiPowerWindup(STAGE_SEED);
+  check("P10", "AI POWER windup frame stages (Tide carrier, charge 0.55-0.85)",
+    !!ap.captures.aipower
+      && ap.state.players[ap.captures.aipower.aiWindupCarrier].team === 1
+      && ap.captures.aipower.aiWindupCharge >= 0.55
+      && ap.captures.aipower.aiWindupCharge <= 0.85,
+    "captures=" + Object.keys(ap.captures).join(",")
+      + " charge=" + (ap.captures.aipower ? ap.captures.aipower.aiWindupCharge : -1));
+  const arc = runStaging(STAGE_SEED);
+  check("P10", "main arc stages the AI POWER windup and a Tide POWER strike",
+    !!arc.captures.aipower && arc.state.stats.powerShots[1] >= 1,
+    "captures=" + Object.keys(arc.captures).join(",")
+      + " powerShots=" + arc.state.stats.powerShots.join("-"));
+  const runA = soak(STAGE_SEED + 3);
+  const runB = soak(STAGE_SEED + 3);
+  check("P10", "soak determinism: double-run hashes byte-identical",
+    runA.hash === runB.hash, "hashA=" + runA.hash + " hashB=" + runB.hash);
+}
+
+// ---------------------------------------------------------------
+// Probe 11: R3 cover dominance — the pitch is the hero body
+// (>=75% of frame), at most 3 HUD counters ride the cover,
+// and the set-piece delivery family reads off sim state.
+// ---------------------------------------------------------------
+function probe11() {
+  const area = (PITCH.w * PITCH.h) / (1280 * 720);
+  check("P11", "hero pitch area >=75% of frame", area >= 0.75,
+    "area=" + (area * 100).toFixed(1) + "%");
+  const { state } = runStaging(STAGE_SEED, "cover");
+  const ctx = makeStubCtx();
+  const ui = { aim: state.aim, pillRects: [] };
+  draw(ctx, state, ui);
+  const t = ctx.calls.filter((c) => c.m === "fillText").map((c) => c.text);
+  const counters = [];
+  if (t.some((x) => x.startsWith("HAR "))) counters.push("score");
+  if (t.includes("RAIN")) counters.push("weather");
+  if (t.includes("CORNER")) counters.push("corner");
+  if (t.includes("STAMINA")) counters.push("stamina");
+  if (t.some((x) => x.includes("PASS ×"))) counters.push("pass");
+  if (t.some((x) => /^(BALANCED|PRESS|COUNTER)$/.test(x))) counters.push("formation");
+  check("P11", "cover carries <=3 HUD counters (score, weather, corner)",
+    counters.length <= 3 && counters.includes("score") && counters.includes("weather"),
+    "counters=" + counters.join(","));
+  const delivery = setpieceDelivery(state);
+  check("P11", "cover delivery classified as the corner set piece from sim state",
+    !!delivery && delivery.kind === "corner" && state.ball.height >= 0.45 && state.ball.trail.length >= 9,
+    "delivery=" + (delivery ? delivery.kind : "none") + " height=" + state.ball.height.toFixed(2)
+      + " trail=" + state.ball.trail.length);
+  const gk = stageGoalKickSetPiece(STAGE_SEED);
+  const gkCtx = makeStubCtx();
+  draw(gkCtx, gk.state, { aim: gk.state.aim, pillRects: [] });
+  const gkTexts = gkCtx.calls.filter((c) => c.m === "fillText").map((c) => c.text);
+  check("P11", "goal-kick delivery state classifies and draws the restart pill family",
+    gk.captures.goalkickDelivery !== undefined
+      && gk.state.ball.owner !== null
+      && gk.state.players[gk.state.ball.owner].role === 0,
+    "texts=" + gkTexts.filter((x) => /GOAL KICK|THROW|CORNER/.test(x)).join(","));
+  const ap = stageAiPowerWindup(STAGE_SEED);
+  const apCtx = makeStubCtx();
+  draw(apCtx, ap.state, { aim: ap.state.aim, pillRects: [] });
+  const apLabel = apCtx.calls.find((c) => c.m === "fillText" && c.text === "AI POWER");
+  const apPct = apCtx.calls.find((c) => c.m === "fillText"
+    && c.text === Math.round(ap.state.aiWindup.charge * 100) + "%");
+  check("P11", "AI POWER gauge drawn with label + % numerals on the windup frame",
+    !!apLabel && !!apPct && ap.state.aiWindup.carrierId >= 0,
+    "label=" + !!apLabel + " pct=" + (apPct ? apPct.text : "missing"));
+}
+
 probe1();
+// ---------------------------------------------------------------
+// Probe 12: R3 named scorers + quantified slip — scorer identity
+// (name + number + playerId) rides sim state for the goal and
+// MOTM beats, the slip% token is the sim parameter, the staged
+// arc holds a direct AI POWER goal, and goal-kick restarts carry
+// their last-touch evidence.
+// ---------------------------------------------------------------
+function probe12() {
+  const arc = runStaging(STAGE_SEED);
+  const state = arc.state;
+  {
+    const namesOk = state.players.every((p) => typeof p.name === "string" && p.name.length >= 3
+      && state.roster[p.team][p.role] === p.name);
+    const scorersOk = state.scorers.length === 5 && state.scorers.every((x) =>
+      state.players[x.playerId].name === x.name && state.players[x.playerId].number === x.number);
+    const goalEventsOk = state.events.filter((e) => e.type === "goal")
+      .every((e) => state.players[e.by].name === e.name);
+    const stats = computeStats(state);
+    const motmOk = state.players[stats.motm.id].name === stats.motm.name
+      && state.players[stats.motm.id].number === stats.motm.number;
+    check("P12", "named scorers: roster names on players, scorers[], goal events and MOTM agree",
+      namesOk && scorersOk && goalEventsOk && motmOk,
+      "scorers=" + state.scorers.map((x) => (x.team === 0 ? "HAR" : "FER") + " #" + x.number + " " + x.name).join(", ")
+        + " motm=" + (stats.motm.team === 0 ? "HAR" : "FER") + " #" + stats.motm.number + " " + stats.motm.name);
+  }
+  {
+    const w = state.weather;
+    const skidOk = Math.abs(w.skid - (1 - w.slipPct / 40)) < 1e-9;
+    const labelOk = w.label === w.kind + " · SLIP " + w.slipPct + "%";
+    const stagingOk = w.kind === "RAIN" && w.slipPct === 18 && w.skid === 0.55;
+    const seeds = [20261227, 20261228, 20261229, 20261230, 20261231, 20261232, 20261233, 20261234]
+      .map((s) => createMatch(s).weather);
+    const varianceOk = seeds.every((x) => Math.abs(x.skid - (1 - x.slipPct / 40)) < 1e-9)
+      && new Set(seeds.map((x) => x.slipPct)).size >= 3;
+    check("P12", "slip quantification: label prints slipPct, skid = 1 - slip/40, staging seed 18% -> 0.55",
+      skidOk && labelOk && stagingOk && varianceOk,
+      "label=\"" + w.label + "\" skid=" + w.skid + " seedSlips=" + seeds.map((x) => x.slipPct).join(","));
+  }
+  {
+    // Direct AI POWER goal in the staged arc: a Tide POWER SHOT
+    // event, then a Tide goal by the same scorer with no save
+    // in between.
+    const powerShots = state.events.filter((e) => e.type === "shot" && e.route === "POWER SHOT"
+      && state.players[e.by].team === 1);
+    const aiGoal = state.scorers.find((x) => x.team === 1 && x.route === "POWER SHOT");
+    const goalEvent = aiGoal ? state.events.find((e) => e.type === "goal" && e.by === aiGoal.playerId
+      && powerShots.some((s) => s.by === aiGoal.playerId && e.tick - s.tick >= 0 && e.tick - s.tick <= 120)) : null;
+    const shot = goalEvent ? powerShots.find((s) => s.by === aiGoal.playerId
+      && goalEvent.tick - s.tick >= 0 && goalEvent.tick - s.tick <= 120) : null;
+    const saveBetween = shot ? state.events.some((e) => e.type === "save" && e.tick > shot.tick && e.tick < goalEvent.tick) : true;
+    check("P12", "AI POWER goal in staged arc: Tide POWER shot finishes direct (tick + named scorer)",
+      !!aiGoal && !!goalEvent && !!shot && !saveBetween,
+      aiGoal && shot && goalEvent
+        ? "FER #" + aiGoal.number + " " + aiGoal.name + " shot@" + shot.tick + " goal@" + goalEvent.tick + " stamp=" + aiGoal.stamp
+        : "missing");
+  }
+  {
+    // Goal-kick last-touch evidence: the dedicated staging run
+    // and every goal-kick restart carry the attacking team's
+    // last touch (ball over the goal line -> defending team's
+    // goal kick); corners carry the defending last touch.
+    const gkRun = stageGoalKickSetPiece(STAGE_SEED);
+    const gkEvents = gkRun.state.events.filter((e) => e.type === "goalkick");
+    const gkOk = gkEvents.length >= 1 && gkEvents.every((e) => e.lastTouchTeam === 1 - e.team);
+    const arcGk = state.events.filter((e) => e.type === "goalkick");
+    const arcCorners = state.events.filter((e) => e.type === "corner");
+    const arcOk = arcGk.every((e) => e.lastTouchTeam === 1 - e.team)
+      && arcCorners.every((e) => e.lastTouchTeam === 1 - e.team);
+    const spOk = !gkRun.state.setpiece || gkRun.state.setpiece.lastTouchTeam === 1 - gkRun.state.setpiece.team;
+    check("P12", "goal-kick evidence: restarts carry attacking last touch (dedicated run + arc)",
+      gkOk && arcOk && spOk,
+      "dedicated=" + gkEvents.map((e) => "@" + e.tick + " to" + e.team + " last" + e.lastTouchTeam).join(",")
+        + " arcGk=" + arcGk.length + " arcCorners=" + arcCorners.length);
+  }
+  {
+    // Ledger identity, exact on the staged arc and across AI
+    // soaks: shots = goals + opponent saves + off-target +
+    // blocked (smothered in play).
+    const s = state.stats;
+    const arcOk = s.shots[0] === state.score[0] + s.saves[1] + s.offTarget[0] + s.blocked[0]
+      && s.shots[1] === state.score[1] + s.saves[0] + s.offTarget[1] + s.blocked[1];
+    let soakOk = true;
+    let soakOff = 0;
+    let soakBlocked = 0;
+    for (let k = 0; k < 24; k++) {
+      const seed = 20261227 + k;
+      const m = createMatch(seed);
+      m.autoHarbour = true;
+      const input = { moveX: 0, moveY: 0, aim: { x: 900, y: 400 }, pass: false, chargeHeld: false, sprint: false, press: false, switchPlayer: false, formation: null };
+      for (let i = 0; i < 60 * 60 * 8 && m.phase !== "fulltime"; i++) step(m, input, TICK);
+      if (m.stats.shots[0] !== m.score[0] + m.stats.saves[1] + m.stats.offTarget[0] + m.stats.blocked[0]) soakOk = false;
+      if (m.stats.shots[1] !== m.score[1] + m.stats.saves[0] + m.stats.offTarget[1] + m.stats.blocked[1]) soakOk = false;
+      soakOff += m.stats.offTarget[0] + m.stats.offTarget[1];
+      soakBlocked += m.stats.blocked[0] + m.stats.blocked[1];
+    }
+    check("P12", "ledger identity: shots = goals + opponent saves + off-target + blocked (arc + soaks)",
+      arcOk && soakOk && soakOff > 0 && soakBlocked > 0,
+      "HAR " + s.shots[0] + "=" + state.score[0] + "+" + s.saves[1] + "+" + s.offTarget[0] + "+" + s.blocked[0]
+        + " FER " + s.shots[1] + "=" + state.score[1] + "+" + s.saves[0] + "+" + s.offTarget[1] + "+" + s.blocked[1]
+        + " soakOffTarget=" + soakOff + " soakBlocked=" + soakBlocked);
+  }
+}
+
 probe2();
 probe3();
 probe4();
@@ -1201,6 +1548,9 @@ probe5();
 probe6();
 probe7();
 probe9();
+probe10();
+probe11();
+probe12();
 probe8();
 
 console.log("----");
