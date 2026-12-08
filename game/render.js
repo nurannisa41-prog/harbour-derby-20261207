@@ -2103,14 +2103,14 @@ function drawCards(ctx, state) {
       let x = 640 - total / 2;
       ctx.textAlign = "left";
       ctx.fillStyle = COLORS.text;
-      ctx.fillText(ggSegs[0], x, 428);
+      ctx.fillText(ggSegs[0], x, 412);
       x += ctx.measureText(ggSegs[0]).width;
       if (ggSegs.length > 1) {
         ctx.fillStyle = COLORS.accent;
-        drawSepDot(ctx, x + ggDotSeg / 2, 428, SEP_DOT_R);
+        drawSepDot(ctx, x + ggDotSeg / 2, 412, SEP_DOT_R);
         x += ggDotSeg;
         ctx.fillStyle = gg.route === "POWER SHOT" ? COLORS.power : COLORS.accent;
-        ctx.fillText(ggSegs[1], x, 428);
+        ctx.fillText(ggSegs[1], x, 412);
       }
       ctx.textAlign = "center";
     }
@@ -2125,7 +2125,7 @@ function drawCards(ctx, state) {
     // 272px wide on a 20px gap, spanning the 856px budget.
     const routeCounts = {};
     for (const s of state.scorers) routeCounts[s.route] = (routeCounts[s.route] || 0) + 1;
-    const chipTop = 458;
+    const chipTop = 440;
     const chipH = 110;
     const chipW = 272;
     const chipGap = 20;
@@ -2179,21 +2179,21 @@ function drawCards(ctx, state) {
       let x = 640 - finWidth() / 2;
       ctx.textAlign = "left";
       ctx.fillStyle = COLORS.text;
-      ctx.fillText("FINISH ", x, 602);
+      ctx.fillText("FINISH ", x, 580);
       x += ctx.measureText("FINISH ").width;
       routes.forEach((route, i) => {
         if (i > 0) {
           ctx.fillStyle = COLORS.accent;
-          drawSepDot(ctx, x + finDotSeg / 2, 602, SEP_DOT_R);
+          drawSepDot(ctx, x + finDotSeg / 2, 580, SEP_DOT_R);
           x += finDotSeg;
         }
         ctx.fillStyle = COLORS.text;
-        ctx.fillText(shortRoute[route], x, 602);
+        ctx.fillText(shortRoute[route], x, 580);
         x += ctx.measureText(shortRoute[route]).width;
-        ctx.fillText(" ", x, 602);
+        ctx.fillText(" ", x, 580);
         x += ctx.measureText(" ").width;
         ctx.fillStyle = route === "POWER SHOT" ? COLORS.power : COLORS.accent;
-        ctx.fillText("×" + routeCounts[route], x, 602);
+        ctx.fillText("×" + routeCounts[route], x, 580);
         x += ctx.measureText("×" + routeCounts[route]).width;
       });
       ctx.textAlign = "center";
@@ -2236,15 +2236,23 @@ function drawCards(ctx, state) {
       motmSize -= 2;
       ctx.font = "900 " + motmSize + "px Arial, sans-serif";
     }
-    ctx.fillText(motmText, 640, 659);
+    ctx.fillText(motmText, 640, 630);
     setTracking("0px");
     // Row 9: rematch prompt. 60px (was 46): the 46px ink
     // measured 7px fresh but 6px on committed-JPG paths —
     // under the 6.5px SS gate once encode noise landed
-    // (FINALPREP8). 60px at y702 measures 8px fresh.
+    // (FINALPREP8). FINALPREP9: Gemini D8 read the 60px
+    // glyphs at y702 flush/fused against the card's bottom
+    // edge at 256 (ink ran to the frame's last row). The
+    // lower stack compresses (GG 428->412, chips
+    // 458->440, FINISH 602->580, MOTM 659->630) so REMATCH
+    // lifts to y680: glyph bottoms end ~3px of dark card
+    // background above the bottom edge at 256, ink still
+    // >=7px. The pixel probe gates inner-border clearance
+    // >=2px on all four sides.
     ctx.font = "900 60px Arial, sans-serif";
     ctx.fillStyle = COLORS.accent;
-    ctx.fillText("R — REMATCH", 640, 702);
+    ctx.fillText("R — REMATCH", 640, 680);
     // Line-up discs redrawn over the dim at their staged
     // flank positions (displayPositions) so kit colours read
     // at full strength beside the card. Celebration arms
@@ -2365,7 +2373,7 @@ export function displayPositions(state) {
   // only the two keepers peeked past the opaque modal).
   // Render-only staging; sim positions are untouched. Disc
   // rows keep jersey-number text (p.y + 5) clear of every
-  // card row the probes reconstruct (262/344/428/602/659/704).
+  // card row the probes reconstruct (262/344/412/580/630/680).
   if (state.phase === "fulltime") {
     const ys = [128, 243, 358, 473, 588];
     for (const team of [0, 1]) {
