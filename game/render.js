@@ -385,8 +385,15 @@ function drawSetpiece(ctx, state) {
     ctx.arc(arcSpot.x, arcSpot.y, 20, 0, 6.29);
     ctx.stroke();
   }
+  // Tracked letterforms so the R counters stay open at 256
+  // (untracked, "CORNER" tightened into a blur at glance); the
+  // pill widens to its measured tracked text.
+  ctx.font = "900 30px Arial, sans-serif";
+  try { ctx.letterSpacing = "4px"; } catch { /* older canvas */ }
+  const pillText = label + " — " + (team === 0 ? "HAR" : "FER");
+  const pillW = Math.ceil(ctx.measureText(pillText).width) + 76;
   ctx.fillStyle = "#0B1E26";
-  roundRect(ctx, 16, 58, 316, 46, 10);
+  roundRect(ctx, 16, 58, pillW, 46, 10);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,246,224,0.35)";
   ctx.lineWidth = 2;
@@ -394,10 +401,10 @@ function drawSetpiece(ctx, state) {
   ctx.fillStyle = team === 0 ? COLORS.harbour : COLORS.tide;
   ctx.fillRect(30, 73, 16, 16);
   ctx.fillStyle = COLORS.text;
-  ctx.font = "900 30px Arial, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(label + " — " + (team === 0 ? "HAR" : "FER"), 58, 82);
+  ctx.fillText(pillText, 58, 82);
+  try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
 }
 
 // The route fork (two finishes, measured aim error 8.6px vs
@@ -939,17 +946,22 @@ function drawChargeGauge(ctx, state, ui) {
   ctx.lineTo(carrier.x + Math.cos(tickAngle) * 63, carrier.y + Math.sin(tickAngle) * 63);
   ctx.stroke();
   ctx.fillStyle = COLORS.pill;
-  roundRect(ctx, carrier.x - 66, carrier.y + 60, 132, 50, 10);
+  roundRect(ctx, carrier.x - 75, carrier.y + 58, 150, 56, 10);
   ctx.fill();
+  ctx.strokeStyle = "rgba(255,246,224,0.6)";
+  ctx.lineWidth = 4;
+  ctx.stroke();
   ctx.fillStyle = COLORS.text;
-  // Charge numerals at 44px with tracked spacing: ~6px ink at
-  // 256 keeps both digit counters open at glance speed (32px
-  // lost the trailing digit on the goal frame).
-  ctx.font = "900 44px Arial, sans-serif";
+  // Charge numerals at 52px with tracked spacing on a bordered
+  // dark chip: ~8px ink at 256 keeps both digit counters open
+  // at glance speed and the chip edge separates the readout
+  // from dark pitch/net backdrops (44px borderless lost the
+  // trailing digit against the goal-mouth shadow).
+  ctx.font = "900 52px Arial, sans-serif";
   try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(Math.round(charge * 100) + "%", carrier.x, carrier.y + 86);
+  ctx.fillText(Math.round(charge * 100) + "%", carrier.x, carrier.y + 87);
   try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
 }
 
@@ -1001,46 +1013,97 @@ function drawHud(ctx, state, ui) {
     && state.score[0] === 0 && state.score[1] === 0 && state.timeLeft >= 44;
   if (opening) return;
   const stamina = Math.round(state.stamina[0]);
+  const staminaFer = Math.round(state.stamina[1]);
+  // Stamina row: a STAMINA label over a split dual bar flanked by
+  // per-team percentage pills. Each pill is a solid dark chip with
+  // a light border so its numerals hold contrast against any
+  // backdrop; 52px tracked digits keep the 8/6 counters distinct
+  // at glance speed (46px read 38% as 36%, and the bare bar's
+  // empty track read as a phantom complement percentage).
+  const rowY = 82;
+  const rowH = 66;
   ctx.fillStyle = "#0B1E26";
-  // The container hugs bolt + bar + numerals; with no pass chain
-  // live there is no empty right-hand stub trailing the readout.
-  roundRect(ctx, cx - 280, 86, state.passChain > 0 ? 312 : 292, 44, 10);
+  roundRect(ctx, cx - 280, rowY, 560, rowH, 12);
   ctx.fill();
-  // Lightning bolt marks the bar as stamina/energy without a
-  // text label (a legible STAMINA word needs 42px+ type, which
-  // this HUD slot cannot carry).
+  ctx.strokeStyle = "rgba(255,246,224,0.35)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const pillY = rowY + 22;
+  const pillH = 42;
+  const barY = pillY + 13;
+  const barH = 16;
+  ctx.font = "900 52px Arial, sans-serif";
+  try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
+  const harText = stamina + "%";
+  const ferText = staminaFer + "%";
+  const harPillW = Math.max(118, Math.ceil(ctx.measureText(harText).width) + 26);
+  const ferPillW = Math.max(118, Math.ceil(ctx.measureText(ferText).width) + 26);
+  const harPillX = cx - 272;
+  const ferPillX = cx + 272 - ferPillW;
+  const barX = harPillX + harPillW + 10;
+  const barEnd = ferPillX - 10;
+  const barW = barEnd - barX;
+  const barMid = barX + barW / 2;
+  // Label centred above the bar, bolt to its left.
   ctx.fillStyle = COLORS.accent;
   ctx.beginPath();
-  ctx.moveTo(cx - 264, 94);
-  ctx.lineTo(cx - 272, 110);
-  ctx.lineTo(cx - 265, 110);
-  ctx.lineTo(cx - 269, 122);
-  ctx.lineTo(cx - 258, 104);
-  ctx.lineTo(cx - 264, 104);
+  ctx.moveTo(barMid - 104, rowY + 6);
+  ctx.lineTo(barMid - 111, rowY + 17);
+  ctx.lineTo(barMid - 105, rowY + 17);
+  ctx.lineTo(barMid - 108, rowY + 26);
+  ctx.lineTo(barMid - 99, rowY + 14);
+  ctx.lineTo(barMid - 104, rowY + 14);
   ctx.closePath();
   ctx.fill();
+  ctx.font = "900 36px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("STAMINA", barMid + 8, rowY + 12);
+  // Split bar: left half HAR fill, right half FER fill, white
+  // centre tick — two independent meters, never a shared 100%.
   ctx.fillStyle = "#24404F";
-  roundRect(ctx, cx - 252, 99, 140, 18, 6);
+  roundRect(ctx, barX, barY, barW, barH, 6);
   ctx.fill();
   ctx.fillStyle = stamina < 30 ? "#FF7A4D" : COLORS.accent;
-  roundRect(ctx, cx - 252, 99, 140 * (stamina / 100), 18, 6);
+  roundRect(ctx, barX, barY, (barW / 2) * (stamina / 100), barH, 6);
+  ctx.fill();
+  ctx.fillStyle = staminaFer < 30 ? "#FF7A4D" : COLORS.tide;
+  const ferFillW = (barW / 2) * (staminaFer / 100);
+  roundRect(ctx, barEnd - ferFillW, barY, ferFillW, barH, 6);
   ctx.fill();
   ctx.fillStyle = COLORS.text;
-  // 46px numerals: ~7px ink at 256, so the 8/6 counters stay
-  // distinct at glance speed (36px read 38% as 36%).
-  ctx.font = "900 46px Arial, sans-serif";
-  try { ctx.letterSpacing = "1px"; } catch { /* older canvas */ }
-  ctx.textAlign = "left";
-  ctx.fillText(stamina + "%", cx - 100, 109);
-  try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
-  if (state.passChain > 0) {
-    ctx.fillStyle = "#0B1E26";
-    roundRect(ctx, cx + 42, 86, 238, 44, 10);
+  ctx.fillRect(barMid - 2, barY - 3, 4, barH + 6);
+  // Percentage pills: dark chip, team-tinted border, tracked
+  // 52px numerals (~8px ink at 256, contrast >7:1 on the chip).
+  const drawPctPill = (x, w, text, border) => {
+    ctx.fillStyle = COLORS.outline;
+    roundRect(ctx, x, pillY, w, pillH, 10);
     ctx.fill();
+    ctx.strokeStyle = border;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = COLORS.text;
+    ctx.font = "900 52px Arial, sans-serif";
+    try { ctx.letterSpacing = "2px"; } catch { /* older canvas */ }
+    ctx.textAlign = "center";
+    ctx.fillText(text, x + w / 2, pillY + pillH / 2 + 1);
+    try { ctx.letterSpacing = "0px"; } catch { /* older canvas */ }
+  };
+  drawPctPill(harPillX, harPillW, harText, COLORS.harbour);
+  drawPctPill(ferPillX, ferPillW, ferText, COLORS.tide);
+  if (state.passChain > 0) {
+    // Pass chain rides beside the formation badge in the bottom
+    // band: the stamina row's label + pills leave it no clean
+    // slot, and the bottom band is disc-free at capture ticks.
+    ctx.fillStyle = COLORS.outline;
+    roundRect(ctx, 330, 654, 160, 48, 10);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,246,224,0.55)";
+    ctx.lineWidth = 3;
+    ctx.stroke();
     ctx.fillStyle = COLORS.accent;
     ctx.font = "800 30px Arial, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("PASS ×" + state.passChain, cx + 161, 109);
+    ctx.fillText("PASS ×" + state.passChain, 410, 679);
   }
   if (state.pressing && state.phase === "play") {
     // No banner: the formation pill below already carries the state, and a
@@ -1265,7 +1328,7 @@ function drawCards(ctx, state) {
       const tag = team === 0 ? "HAR" : "FER";
       const parts = state.scorers
         .filter((s) => s.team === team && !s.golden)
-        .map((s) => "#" + s.number + " (" + s.stamp.replace(" ", " :") + ")");
+        .map((s) => "#" + s.number + " (" + s.stamp.replace(" ", " : ") + ")");
       return parts.length ? tag + "  " + parts.join("  ·  ") : tag + " —";
     };
     const gg = state.scorers.find((s) => s.golden);
@@ -1293,12 +1356,14 @@ function drawCards(ctx, state) {
     // counter is true but reads implausible beside the shot
     // balance, so the card carries only stats that reconcile at
     // a glance.
+    // Single-space separators buy the +2px type step inside the
+    // card's 980px budget (double spaces capped the line at 44px).
     const statsLine = "SHOTS " + stats.shots[0] + "–" + stats.shots[1]
-      + "  ·  SAVES " + stats.saves[0] + "–" + stats.saves[1]
-      + "  ·  CORNERS " + stats.corners[0] + "–" + stats.corners[1];
-    let statsSize = 48;
+      + " · SAVES " + stats.saves[0] + "–" + stats.saves[1]
+      + " · CORNERS " + stats.corners[0] + "–" + stats.corners[1];
+    let statsSize = 50;
     ctx.font = "900 " + statsSize + "px Arial, sans-serif";
-    while (ctx.measureText(statsLine).width > 980 && statsSize > 40) {
+    while (ctx.measureText(statsLine).width > 980 && statsSize > 42) {
       statsSize -= 2;
       ctx.font = "900 " + statsSize + "px Arial, sans-serif";
     }
