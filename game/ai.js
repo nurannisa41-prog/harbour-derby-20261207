@@ -32,6 +32,54 @@ export function keeperTarget(state, keeper) {
   return { x: lineX, y: ty };
 }
 
+// AI POWER route (R3 separator): from long range the AI carrier
+// may plant and charge a POWER shot exactly like the player's
+// hold-to-charge strike. The windup is the cost: the carrier
+// stops, team stamina drains while charging, and a closing
+// presser can force an abort into a pass or win the ball from
+// the planted carrier. The seeded roll below is the route
+// variance: sometimes the carrier takes the POWER route,
+// sometimes he dribbles closer for the placed finish instead,
+// so identical pictures resolve into different attacks.
+export const AI_POWER_MIN_RANGE = 375;
+export const AI_POWER_MAX_RANGE = 560;
+export const AI_POWER_MIN_PRESSURE = 100;
+export const AI_POWER_MIN_STAMINA = 38;
+// The POWER lane must be open ahead of the carrier: the
+// nearest presser is trailing on the carrier's own-goal side
+// (a break or a kickoff picture), or so far away that the
+// lane reads open either way. A goalside presser closes the
+// lane and the carrier dribbles or passes instead.
+export const AI_POWER_OPEN_LANE_PRESSURE = 160;
+// Per-tick route roll while the POWER window is open: roughly
+// half of eligible possessions take the POWER route and half
+// dribble on for the placed finish, and a late roll starts the
+// windup with the presser closer, which is what makes aborts
+// and tackles part of the same seeded distribution.
+export const AI_POWER_TICK_CHANCE = 0.025;
+
+export function decideAiPowerShot(state, carrier, streams, dGoal, pressure) {
+  if (dGoal < AI_POWER_MIN_RANGE || dGoal > AI_POWER_MAX_RANGE) return null;
+  if (pressure < AI_POWER_MIN_PRESSURE) return null;
+  if (state.stamina[carrier.team] < AI_POWER_MIN_STAMINA) return null;
+  const pitch = state.pitch;
+  const dir = carrier.team === 0 ? state.dir0 : -state.dir0;
+  const pressers = nearestOutfielders(state, 1 - carrier.team, carrier.x, carrier.y, 1);
+  const presserTrailing = pressers.length > 0 && (pressers[0].x - carrier.x) * dir < 20;
+  if (!presserTrailing && pressure < AI_POWER_OPEN_LANE_PRESSURE) return null;
+  if (streams.ai.next() >= AI_POWER_TICK_CHANCE) return null;
+  const goalX = dir > 0 ? pitch.x + pitch.w : pitch.x;
+  const goalY = pitch.y + pitch.h / 2;
+  const targetCharge = 0.84 + streams.aim.next() * 0.16;
+  const corner = streams.aim.next() < 0.5 ? -52 : 52;
+  return {
+    type: "power",
+    targetCharge,
+    aimX: goalX,
+    aimY: goalY + corner + (streams.aim.next() - 0.5) * 20,
+  };
+}
+
 export function decideCarrier(state, carrier, streams) {
   const pitch = state.pitch;
   const dir = carrier.team === 0 ? state.dir0 : -state.dir0;
@@ -40,6 +88,8 @@ export function decideCarrier(state, carrier, streams) {
   const dGoal = dist(carrier.x, carrier.y, goalX, goalY);
   const pressers = nearestOutfielders(state, 1 - carrier.team, carrier.x, carrier.y, 1);
   const pressure = pressers.length ? dist(pressers[0].x, pressers[0].y, carrier.x, carrier.y) : 999;
+  const powerDecision = decideAiPowerShot(state, carrier, streams, dGoal, pressure);
+  if (powerDecision) return powerDecision;
   if (dGoal < 360 && streams.aim.next() < 0.55) {
     const charge = dGoal > 260 ? 0.85 : 0.45;
     const corner = streams.aim.next() < 0.5 ? -52 : 52;

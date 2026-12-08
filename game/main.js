@@ -6,7 +6,13 @@
 import { createMatch, step, TICK } from "./sim.js";
 import { draw } from "./render.js";
 import { createInput } from "./input.js";
-import { runStaging, STAGE_SEED } from "./shots.js";
+import {
+  runStaging,
+  stageAiPowerWindup,
+  stageGoalKickSetPiece,
+  stageThrowInSetPiece,
+  STAGE_SEED,
+} from "./shots.js";
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
@@ -18,10 +24,21 @@ const shot = params.get("shot");
 const seed = Number(params.get("seed") || STAGE_SEED);
 
 if (shot) {
-  // "setpiece" aliases the cover capture: the R2 cover frame is
-  // the corner set piece.
-  const stopAt = { cover: "cover", setpiece: "cover", shape: "shape", goal: "goal", fulltime: "fulltime" }[shot];
-  const result = runStaging(seed, stopAt);
+  // "setpiece" aliases the cover capture: the cover frame is
+  // the corner set piece. The R3 family adds the goal-kick,
+  // throw-in and AI POWER windup pictures from their
+  // dedicated staging runs, plus the golden-goal charge.
+  const stopAt = {
+    cover: "cover", setpiece: "cover", shape: "shape", goal: "goal",
+    fulltime: "fulltime", charge: "charge",
+  }[shot];
+  const result = shot === "goalkick"
+    ? stageGoalKickSetPiece(seed)
+    : shot === "throwin"
+      ? stageThrowInSetPiece(seed)
+      : shot === "aipower"
+        ? stageAiPowerWindup(seed)
+        : runStaging(seed, stopAt);
   const ui = { aim: result.state.aim, pillRects: [] };
   draw(ctx, result.state, ui);
   window.__captures = result.captures;

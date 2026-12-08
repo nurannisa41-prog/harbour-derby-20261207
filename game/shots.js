@@ -36,10 +36,12 @@ export function createScript() {
     // Corner-play parameters, swept against the seeded arc: the
     // cutback waypoint height, the across-goal shot charge, and
     // the aim offset from goal centre.
-    corner: { wy: 300, charge: 0.4, aim: 34 },
+    corner: { wy: 330, charge: 0.35, aim: 58 },
     // Stage-3 charge-play parameters, swept against the arc.
-    s3: { spot: 330, charge: 0.75, aim: 44, trig: 24.35, fall: 22.8 },
-    shotAim: { x: 1200, y: 401 },
+    // The charge trigger sits at 2ND 24.7 so the 0.58-0.82
+    // charge band crosses inside the 2ND 24 capture second.
+    s3: { spot: 330, charge: 0.75, aim: 44, trig: 24.5, fall: 24.35, buildAt: 36, laneMin: 30, pressAt: 39 },
+    shotAim: { x: 1248, y: 382 },
     log: [],
   };
   return script;
@@ -243,7 +245,7 @@ export function scriptInput(state, script) {
       }
       const orbit = {
         x: 370 + Math.cos(state.tick * 0.045) * 55,
-        y: 401 + Math.sin(state.tick * 0.045) * 50,
+        y: 382 + Math.sin(state.tick * 0.045) * 50,
       };
       Object.assign(input, moveTo(state, carrier, orbit.x, orbit.y));
       input.sprint = pressure < 210;
@@ -256,7 +258,7 @@ export function scriptInput(state, script) {
         input.pass = true;
         script.passCooldown = 50;
       }
-      Object.assign(input, moveTo(state, carrier, 340, 400));
+      Object.assign(input, moveTo(state, carrier, 340, 382));
       input.sprint = true;
     } else {
       const keeper = state.players[5];
@@ -269,7 +271,7 @@ export function scriptInput(state, script) {
       // Harbour earns the corner the cover frame is captured on.
       // After the corner delivery #9 is in the box and finishes.
       const cp = script.corner;
-      const waypoints = [[1120, 485], [1055, cp.wy]];
+      const waypoints = [[1175, 470], [1100, cp.wy]];
       if (script.wantShoot) {
         input.aim = script.shotAim;
         input.chargeHeld = state.charge < script.chargeTarget;
@@ -372,11 +374,18 @@ export function scriptInput(state, script) {
     }
   } else if (script.stage === 3) {
     input.formation = "PRESS";
-    // Press stays live through the charge window: the threshold
-    // sits below the F2 stamina band, and sprinting stops after
-    // 2ND 27 so the press drain alone cannot pull stamina out
-    // of the band before the 2ND 24 frame.
-    input.press = state.stamina[0] > 38;
+    // Timed charge play. The R3 arc reaches 1-1 early (the
+    // Tide equaliser can arrive in the first half), so stage 3
+    // runs three beats against the clock: safe circulation
+    // while the clock is high, a brisk chain build from
+    // 2ND 32, then the charge at the spot so the PASS chain,
+    // the stamina band and the charge band all land together
+    // inside the 2ND 24 frame. Building the chain early only
+    // loses it again to the press before the frame arrives.
+    const buildingChain = state.timeLeft <= script.s3.buildAt;
+    input.press = buildingChain
+      ? state.stamina[0] > script.s3.pressAt
+      : state.stamina[0] > 50;
     const dir = state.dir0;
     // Shot spot inside the placed-finish range so the 2-1 goal
     // reads PLACED FINISH (the POWER route is saved for the
@@ -423,23 +432,70 @@ export function scriptInput(state, script) {
       const mate = mates[0];
       input.aim = { x: mate.x, y: mate.y };
       const pressure = nearestOpponent(state, carrier);
-      // The carrier drives to the spot himself (sprinting only
-      // while the presser is close enough to matter); passes are
-      // pressure releases on the clearest lane, plus a slow
-      // metronome until the chain reaches four.
-      input.sprint = pressure < 200 && state.stamina[0] > 40;
-      if (script.passCooldown <= 0
-        && (pressure < 110 || (state.passChain < 4 && state.tick % 40 === 0))) {
-        input.pass = true;
-        script.passCooldown = 14;
-      }
-      const dSpot = dist(carrier.x, carrier.y, spot.x, spot.y);
-      if (dSpot < 90) {
-        Object.assign(input, moveTo(state, carrier,
-          spot.x + Math.cos(state.tick * 0.04) * 24,
-          spot.y + Math.sin(state.tick * 0.04) * 24));
+      if (!buildingChain) {
+        // Safe circulation beat: keep the ball on clear lanes
+        // in midfield, sprint only to escape a close presser,
+        // and let stamina settle above the charge band. The
+        // chain built here would only be pressed away again.
+        input.sprint = pressure < 120 && state.stamina[0] > 48;
+        if (script.passCooldown <= 0
+          && (pressure < 130 || state.tick % 50 === 0)) {
+          input.pass = true;
+          script.passCooldown = 30;
+        }
+        const hold = {
+          x: state.pitch.x + state.pitch.w * (state.dir0 > 0 ? 0.46 : 0.54),
+          y: goal.y,
+        };
+        const orbit = {
+          x: hold.x + Math.cos(state.tick * 0.04) * 90,
+          y: hold.y + Math.sin(state.tick * 0.04) * 80,
+        };
+        Object.assign(input, moveTo(state, carrier, orbit.x, orbit.y));
       } else {
-        Object.assign(input, moveTo(state, carrier, spot.x, spot.y));
+        // Chain-build beat: brisk one-touch passes on the
+        // clearest lane while the carrier works to the spot,
+        // so the chain reaches four with the carrier settled
+        // and the charge trigger armed for 2ND 24. A pass is
+        // only released into a genuinely clear lane: forcing
+        // the ball across a presser is what kept resetting
+        // the chain to zero in the build window. With every
+        // lane blocked the carrier dribbles wide of the
+        // presser toward the spot instead of donating the
+        // interception.
+        const bestLane = laneClear(mate);
+        const laneOpen = bestLane >= script.s3.laneMin;
+        const settled = state.passChain >= 4
+          && dist(carrier.x, carrier.y, spot.x, spot.y) < 90;
+        input.sprint = state.stamina[0] > 42
+          && (pressure < 110 || dist(carrier.x, carrier.y, spot.x, spot.y) > 260);
+        if (script.passCooldown <= 0 && laneOpen
+          && (pressure < (settled ? 95 : 140)
+            || (!settled && state.passChain < 4 && state.tick % 20 === 0))) {
+          input.pass = true;
+          script.passCooldown = 12;
+        }
+        const dSpot = dist(carrier.x, carrier.y, spot.x, spot.y);
+        if (dSpot < 90) {
+          Object.assign(input, moveTo(state, carrier,
+            spot.x + Math.cos(state.tick * 0.04) * 24,
+            spot.y + Math.sin(state.tick * 0.04) * 24));
+        } else if (!laneOpen && pressure < 120) {
+          let presser = null;
+          let presserD = 1e9;
+          for (const p of state.players) {
+            if (p.team !== 1 || p.role === 0) continue;
+            const d = dist(p.x, p.y, carrier.x, carrier.y);
+            if (d < presserD) { presserD = d; presser = p; }
+          }
+          const wideY = presser && presser.y < carrier.y
+            ? Math.min(state.pitch.y + state.pitch.h - 70, spot.y + 150)
+            : Math.max(state.pitch.y + 70, spot.y - 150);
+          Object.assign(input, moveTo(state, carrier, spot.x, wideY));
+          input.sprint = state.stamina[0] > 45;
+        } else {
+          Object.assign(input, moveTo(state, carrier, spot.x, spot.y));
+        }
       }
     } else {
       defend(false);
@@ -508,6 +564,7 @@ function captureInfo(state) {
     score: state.score[0] + "–" + state.score[1],
     clock: clockLabel(state),
     stamina: Math.round(state.stamina[0]),
+    staminaFer: Math.round(state.stamina[1]),
     passChain: state.passChain,
     formation: state.formation,
     phase: state.phase,
@@ -516,6 +573,11 @@ function captureInfo(state) {
     setpiece: state.setpiece ? state.setpiece.kind : null,
     corners: [...state.stats.corners],
     saves: [...state.stats.saves],
+    powerShots: [...state.stats.powerShots],
+    aiWindupCharge: state.aiWindup ? +state.aiWindup.charge.toFixed(3) : 0,
+    aiWindupCarrier: state.aiWindup ? state.aiWindup.carrierId : -1,
+    ballHeight: +(state.ball.height || 0).toFixed(3),
+    ballTrail: state.ball.trail.length,
   };
 }
 
@@ -563,9 +625,9 @@ export function runStaging(seed, stopAt, params) {
           }
         }
         for (const p of state.players) {
-          const r = (p.role === 0 ? 28 : 24) + 5;
-          const nx = Math.max(340, Math.min(940, p.x));
-          const ny = Math.max(84, Math.min(162, p.y));
+          const r = (p.role === 0 ? 31 : 27) + 5;
+          const nx = Math.max(246, Math.min(1034, p.x));
+          const ny = Math.max(86, Math.min(184, p.y));
           if (dist(p.x, p.y, nx, ny) < r) bannerOverlap += 1;
         }
         const travelled = dist(b.x, b.y, b.passOx, b.passOy);
@@ -573,16 +635,22 @@ export function runStaging(seed, stopAt, params) {
           b.x - state.pitch.x, state.pitch.x + state.pitch.w - b.x,
           b.y - state.pitch.y, state.pitch.y + state.pitch.h - b.y
         );
+        // R3 cover dominance: the capture sits deeper into
+        // the flight (travelled, trail and line clearance all
+        // step up from R2) while the larger discs still hold
+        // their separation, so the mid-flight ball is the
+        // dominant body and every disc stays countable.
         const ok = state.phase === "play"
           && b.owner === null && b.passFrom === deliveryTaker
-          && b.height >= 0.4
+          && b.height >= 0.45
           && state.half === 1
           && state.score[0] === 0 && state.score[1] === 0
           && state.timeLeft >= 42
-          && travelled >= 84
-          && lineClear >= 34
-          && sameMin >= 62
-          && crossMin >= 68
+          && travelled >= 100
+          && lineClear >= 38
+          && sameMin >= 60
+          && crossMin >= 70
+          && b.trail.length >= 11
           && bannerOverlap === 0;
         if (ok) {
           captures.cover = captureInfo(state);
@@ -623,7 +691,216 @@ export function runStaging(seed, stopAt, params) {
         break;
       }
     }
+    // R3 frame-family captures: recorded whenever the arc
+    // honestly reaches them (the dedicated staging runs
+    // below guarantee the family even when the main arc
+    // does not visit a restart).
+    if (!captures.aipower) {
+      const windup = state.aiWindup;
+      const carrier = windup && windup.carrierId >= 0
+        ? state.players[windup.carrierId]
+        : null;
+      if (carrier && carrier.team === 1 && windup.charge >= 0.55 && windup.charge <= 0.85
+        && state.phase === "play" && state.ball.owner === carrier.id) {
+        captures.aipower = captureInfo(state);
+        if (stopAt === "aipower") return { state, captures };
+      }
+    }
+    if (!captures.goalkick) {
+      if (state.phase === "setpiece" && state.setpiece?.kind === "goalkick"
+        && state.setpiece.timer <= 0.45) {
+        captures.goalkick = captureInfo(state);
+        if (stopAt === "goalkick") return { state, captures };
+      }
+    }
+    if (!captures.throwin) {
+      if (state.phase === "setpiece" && state.setpiece?.kind === "throw"
+        && state.setpiece.timer <= 0.45) {
+        captures.throwin = captureInfo(state);
+        if (stopAt === "throwin") return { state, captures };
+      }
+    }
+    if (!captures.charge) {
+      if (state.golden && state.phase === "play" && state.charging
+        && state.charge >= 0.58 && state.charge <= 0.82
+        && state.ball.owner !== null
+        && state.players[state.ball.owner].team === 0) {
+        captures.charge = captureInfo(state);
+        if (stopAt === "charge") return { state, captures };
+      }
+    }
     if (state.phase === "fulltime") break;
   }
   return { state, captures };
+}
+
+// ------------------------------------------------------------------
+// R3 dedicated set-piece staging. Each run drives the real sim
+// with scripted inputs only (no state writes): a wide miss
+// earns the goal kick, a wide shot over the touchline earns
+// the throw-in, and an AI-vs-AI soak reaches the AI POWER
+// windup. Captures land when the restart picture has settled
+// (players on their restart spots, delivery still to come),
+// so the frames stage the set piece itself, not the transit.
+
+function neutralStagingInput() {
+  return {
+    moveX: 0, moveY: 0,
+    aim: { x: 900, y: 400 },
+    pass: false, chargeHeld: false, sprint: false,
+    press: false, switchPlayer: false, formation: null,
+  };
+}
+
+function advanceToPlay(state) {
+  let guard = 0;
+  while (state.phase !== "play" && guard < 600) {
+    step(state, neutralStagingInput(), TICK);
+    guard += 1;
+  }
+}
+
+export function stageGoalKickSetPiece(seed, stopAt) {
+  const state = createMatch(seed);
+  advanceToPlay(state);
+  const captures = {};
+  const cy = state.pitch.y + state.pitch.h / 2;
+  const spot = { x: state.pitch.x + state.pitch.w - 330, y: cy + 80 };
+  let charging = false;
+  let shotFired = false;
+  let shotTick = -10000;
+  for (let i = 0; i < 60 * 30; i++) {
+    const input = neutralStagingInput();
+    const ball = state.ball;
+    const carrier = ball.owner !== null ? state.players[ball.owner] : null;
+    if (carrier && carrier.team === 0 && state.activeId !== carrier.id) {
+      input.switchPlayer = true;
+    }
+    // A saved or tackled attempt restarts once Harbour has
+    // the ball back: the staging retries until the wide
+    // miss honestly earns the goal kick.
+    if (shotFired && carrier && carrier.team === 0 && state.tick > shotTick + 90) {
+      shotFired = false;
+      charging = false;
+    }
+    if (carrier && carrier.team === 0 && !shotFired) {
+      // Aim well wide of the far post so the miss gives the
+      // defending keeper his goal kick. The low charge and
+      // the wide line keep the ball outside the keeper's
+      // reach at the goal line, so no save roll can turn
+      // the miss into a parry the keeper recollected.
+      input.aim = { x: state.pitch.x + state.pitch.w, y: cy + 190 };
+      if (dist(carrier.x, carrier.y, spot.x, spot.y) > 40 && !charging) {
+        Object.assign(input, moveTo(state, carrier, spot.x, spot.y));
+        input.sprint = true;
+      } else {
+        charging = true;
+        input.chargeHeld = state.charge < 0.5;
+        if (!input.chargeHeld) {
+          shotFired = true;
+          shotTick = state.tick;
+        }
+      }
+    } else if (!carrier || carrier.team !== 0) {
+      charging = false;
+      const active = state.players[state.activeId];
+      Object.assign(input, moveTo(state, active, ball.x, ball.y));
+      input.sprint = dist(active.x, active.y, ball.x, ball.y) > 140;
+      if (dist(active.x, active.y, ball.x, ball.y) < 54) input.pass = true;
+      input.aim = { x: ball.x, y: ball.y };
+    }
+    step(state, input, TICK);
+    if (!captures.goalkick && state.phase === "setpiece"
+      && state.setpiece?.kind === "goalkick" && state.setpiece.timer <= 0.45) {
+      captures.goalkick = captureInfo(state);
+      if (stopAt === "goalkick") return { state, captures };
+    }
+    if (captures.goalkick && !captures.goalkickDelivery) {
+      if (state.phase === "play" && state.ball.owner !== null
+        && state.players[state.ball.owner].role === 0) {
+        captures.goalkickDelivery = captureInfo(state);
+        break;
+      }
+    }
+    if (state.phase === "fulltime") break;
+  }
+  return { state, captures };
+}
+
+export function stageThrowInSetPiece(seed, stopAt) {
+  const state = createMatch(seed);
+  advanceToPlay(state);
+  const captures = {};
+  const spot = { x: state.pitch.x + state.pitch.w - 220, y: state.pitch.y + 70 };
+  let charging = false;
+  let shotFired = false;
+  for (let i = 0; i < 60 * 30; i++) {
+    const input = neutralStagingInput();
+    const ball = state.ball;
+    const carrier = ball.owner !== null ? state.players[ball.owner] : null;
+    if (carrier && carrier.team === 0 && state.activeId !== carrier.id) {
+      input.switchPlayer = true;
+    }
+    if (carrier && carrier.team === 0 && !shotFired) {
+      // Drive to the touchline channel and shoot across the
+      // line: the free ball leaves over the side line before
+      // the goal line, which restarts as the throw-in.
+      input.aim = { x: state.pitch.x + state.pitch.w, y: state.pitch.y - 60 };
+      if (dist(carrier.x, carrier.y, spot.x, spot.y) > 40 && !charging) {
+        Object.assign(input, moveTo(state, carrier, spot.x, spot.y));
+        input.sprint = true;
+      } else {
+        charging = true;
+        input.chargeHeld = state.charge < 0.3;
+        if (!input.chargeHeld) shotFired = true;
+      }
+    } else if (!carrier || carrier.team !== 0) {
+      const active = state.players[state.activeId];
+      Object.assign(input, moveTo(state, active, ball.x, ball.y));
+      input.aim = { x: ball.x, y: ball.y };
+    }
+    step(state, input, TICK);
+    if (!captures.throwin && state.phase === "setpiece"
+      && state.setpiece?.kind === "throw" && state.setpiece.timer <= 0.45) {
+      captures.throwin = captureInfo(state);
+      if (stopAt === "throwin") return { state, captures };
+    }
+    if (captures.throwin && !captures.throwinDelivery) {
+      if (state.phase === "play" && state.ball.owner !== null
+        && state.players[state.ball.owner].team === 1) {
+        captures.throwinDelivery = captureInfo(state);
+        break;
+      }
+    }
+    if (state.phase === "fulltime") break;
+  }
+  return { state, captures };
+}
+
+export function stageAiPowerWindup(seed) {
+  // Sweep forward deterministically from the given seed until
+  // a Tide carrier is caught mid-windup: the first hit is the
+  // staged frame, so the same seed always stages the same
+  // picture.
+  for (let offset = 0; offset < 40; offset++) {
+    const state = createMatch(seed + offset);
+    state.autoHarbour = true;
+    const captures = {};
+    for (let i = 0; i < 60 * 60 * 4; i++) {
+      step(state, neutralStagingInput(), TICK);
+      const windup = state.aiWindup;
+      if (windup.carrierId >= 0) {
+        const carrier = state.players[windup.carrierId];
+        if (carrier.team === 1 && windup.charge >= 0.55 && windup.charge <= 0.85
+          && state.phase === "play" && state.ball.owner === carrier.id) {
+          captures.aipower = captureInfo(state);
+          captures.aipower.seed = seed + offset;
+          return { state, captures };
+        }
+      }
+      if (state.phase === "fulltime") break;
+    }
+  }
+  const state = createMatch(seed);
+  return { state, captures: {} };
 }
